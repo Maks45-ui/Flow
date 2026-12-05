@@ -1,3 +1,4 @@
+import { initializePromptAssistant } from "./prompt-assistant";
 import { initializeModelFolders } from "./model-library";
 import { flowApi } from "./bridge";
 import { initializeSnow } from "./snow";
@@ -1717,3 +1718,5 @@ void window.flow.setPage("home").catch(() => { /* Discord may be unavailable. */
 
 
 initializeModelFolders(flowApi, async () => { await modelManager.refresh(); await workspaceTools.refresh(); }, notify);
+
+initializePromptAssistant(flowApi);

@@ -7,6 +7,10 @@ import type { AppState, CheckReport, DownloadedFile, FlowAPI, FlowUpdate, Galler
 
 // The UI only knows this typed contract. System access stays in Rust.
 const nativeFlowApi: FlowAPI = {
+  listPromptModels: () => invoke<string[]>("list_prompt_models"),
+  assistPrompt: (request) => invoke<import("./types").PromptAssistantResult>("assist_prompt", { request }),
+  copyPromptText: (text) => invoke<void>("copy_prompt_text", { text }),
+  openPromptSetup: () => invoke<void>("open_prompt_setup"),
   getGpuDiagnostics: () => invoke<GpuDiagnostics>("get_gpu_diagnostics"),
   installAmdgpuForge: (installationDir) => invoke<void>("install_amdgpu_forge", { installationDir }),
   onGenerationComplete: async (callback) => listen("flow:generation-complete", () => callback()),

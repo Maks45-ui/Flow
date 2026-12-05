@@ -177,6 +177,10 @@ export interface StorageReport {
   files: { path: string; name: string; sizeBytes: number; category: "models" | "outputs" | "packages" }[];
 }
 export interface FlowAPI {
+  listPromptModels(): Promise<string[]>;
+  assistPrompt(request: PromptAssistantRequest): Promise<PromptAssistantResult>;
+  copyPromptText(text: string): Promise<void>;
+  openPromptSetup(): Promise<void>;
   getDownloadDestination(file: ModelFile, modelType: string): Promise<DownloadDestination>;
   getModelFolders(): Promise<string[]>;
   addModelFolder(directory: string): Promise<void>;
@@ -258,3 +262,6 @@ declare global {
   }
 }
 
+
+export interface PromptAssistantRequest { model: string; description: string; action: "improve" | "translate" | "variants"; family: "sd15" | "sdxl" | "illustrious"; }
+export interface PromptAssistantResult { prompt: string; negative: string; variants: string[]; }
