@@ -124,7 +124,7 @@ fn validate_request(request: &PromptRequest) -> Result<(), String> {
 }
 
 fn generation_body(request: &PromptRequest) -> Value {
-    if request.action == "chat" {
+    if matches!(request.action.as_str(), "chat" | "improve") {
         if let Some(base) = &request.base_prompt { return edit_body(request, base); }
     }
     let family = match request.family.as_str() {
@@ -152,7 +152,7 @@ fn generation_body(request: &PromptRequest) -> Value {
 
 fn camera_request(text: &str) -> bool {
     let text = text.to_lowercase();
-    ["камер", "ракурс", "сверху", "снизу", "camera", "viewpoint", "angle", "perspective"].iter().any(|word| text.contains(word))
+    ["камер", "ракурс", "сверху", "снизу", "сбоку", "вид сзади", "со спины", "camera", "viewpoint", "angle", "perspective", "side view", "from above", "from below", "from behind"].iter().any(|word| text.contains(word))
 }
 
 // Camera-only requests may edit only these phrases, never identity/style tokens.
@@ -196,7 +196,16 @@ fn apply_edits(base: &PromptBase, text: &str, camera_only: bool) -> Result<Promp
         let matches: Vec<_> = base.prompt.match_indices(&replacement.find).collect();
         if matches.len() != 1 || replacement.find.chars().count() * 2 >= length { return Err(failure.into()); }
         removed += replacement.find.chars().count(); added += replacement.replace.chars().count();
-        ranges.push((matches[0].0, matches[0].0 + replacement.find.len(), replacement.replace.as_str()));
+        let start = matches[0].0; let end = start + replacement.find.len();
+        // Never change names/weights inside LoRA or other angle-bracket tokens.
+        let mut cursor = 0;
+        while let Some(open) = base.prompt[cursor..].find('<') {
+            let open = cursor + open;
+            let close = base.prompt[open..].find('>').map(|n| open + n + 1).unwrap_or(base.prompt.len());
+            if start < close && end > open { return Err(failure.into()); }
+            cursor = close;
+        }
+        ranges.push((start, end, replacement.replace.as_str()));
     }
     if removed > (length / 4).clamp(24, 256) || added > (length / 3).clamp(96, 384) { return Err(failure.into()); }
     ranges.sort_by_key(|range| range.0);
@@ -238,7 +247,7 @@ pub(crate) async fn assist_prompt(app: AppHandle, request: PromptRequest, contro
     let response = response_json(client.post(format!("{endpoint}/api/generate")).json(&generation_body(&request)).send().await.map_err(connection_error)?).await?;
     let text = response["response"].as_str().ok_or("Ollama не вернул текст ответа.")?;
     let result = match (&request.base_prompt, request.action.as_str()) {
-        (Some(base), "chat") => apply_edits(base, text, camera_request(&request.description))?,
+        (Some(base), "chat" | "improve") => apply_edits(base, text, camera_request(&request.description))?,
         _ => parse_result(text)?,
     };
     if request.action == "variants" && (result.variants.len() != 3 || result.variants.iter().any(|variant| variant.trim().is_empty())) {
@@ -325,6 +334,8 @@ mod tests {
         let duplicate = PromptBase { prompt:"front view, watercolor, front view, Alice".into(), negative:String::new() };
         assert!(apply_edits(&duplicate,r#"{"reply":"ok","replacements":[{"find":"front view","replace":"side view"}],"append":""}"#,true).is_err());
         assert!(apply_edits(&base,r#"{"reply":"ok","prompt":"entire rewrite","negative":"","variants":[]}"#,true).is_err());
+        let lora = PromptBase { prompt:"Alice, watercolor, <lora:front view:0.8>, forest, soft light".into(), negative:String::new() };
+        assert!(apply_edits(&lora,r#"{"reply":"ok","replacements":[{"find":"front view","replace":"side view"}],"append":""}"#,true).is_err());
     }
     #[test]
     fn camera_can_be_added_without_rewriting_and_questions_do_not_replace_the_base() {

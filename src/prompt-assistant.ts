@@ -40,7 +40,7 @@ export function initializePromptAssistant(api: FlowAPI): { open(): void } {
     clear.disabled = busy;
     dialog.querySelectorAll<HTMLTextAreaElement>(".assistant-output textarea").forEach(field => { field.disabled = busy; });
     dialog.querySelectorAll<HTMLButtonElement>("[data-assistant-base]").forEach(button => { button.disabled = busy; });
-    required<HTMLElement>(dialog, "#assistant-edit-status").textContent = basePrompt && action.value === "chat" ? translate("Бережная правка") : "";
+    required<HTMLElement>(dialog, "#assistant-edit-status").textContent = basePrompt && (action.value === "chat" || action.value === "improve") ? translate("Бережная правка") : "";
     required<HTMLButtonElement>(dialog, "#assistant-install").disabled = busy;
     required<HTMLElement>(dialog, "#assistant-model-name").textContent = model.value || translate("Выберите модель");
     dialog.setAttribute("aria-busy", String(busy));
@@ -158,7 +158,7 @@ export function initializePromptAssistant(api: FlowAPI): { open(): void } {
   required<HTMLFormElement>(dialog, "#assistant-form").addEventListener("submit", async event => {
     event.preventDefault();
     if (installing || busy || loading || !model.value || !description.value.trim()) return;
-    const request: PromptAssistantRequest = { model: model.value, description: description.value.trim(), action: action.value as PromptAssistantRequest["action"], family: family.value as PromptAssistantRequest["family"], history: context(), ...(basePrompt && action.value === "chat" ? { basePrompt: { ...basePrompt } } : {}) };
+    const request: PromptAssistantRequest = { model: model.value, description: description.value.trim(), action: action.value as PromptAssistantRequest["action"], family: family.value as PromptAssistantRequest["family"], history: context(), ...(basePrompt && (action.value === "chat" || action.value === "improve") ? { basePrompt: { ...basePrompt } } : {}) };
     messages.querySelector(".assistant-chat-empty")?.remove();
     addMessage("user", request.description);
     description.value = ""; description.style.height = ""; parameters.open = false;

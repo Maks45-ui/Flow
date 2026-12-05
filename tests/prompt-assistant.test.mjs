@@ -221,8 +221,10 @@ test('follow-up edits send the full manually edited base even after a discussion
   assert.match(root.querySelector('#assistant-edit-status').textContent,/Бережная/);
   await submit('Снизу');
   assert.deepEqual(calls[2].basePrompt,calls[1].basePrompt);
+  root.querySelector('#assistant-action').value='improve';
+  await submit('Поменяй только ракурс'); assert.deepEqual(calls[3].basePrompt,calls[1].basePrompt);
   root.querySelector('#assistant-new-chat').click();
-  await submit('Другая идея'); assert.equal(calls[3].basePrompt,undefined);
+  await submit('Другая идея'); assert.equal(calls[4].basePrompt,undefined);
   await window.happyDOM.close();
 });
 
