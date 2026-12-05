@@ -1,5 +1,17 @@
 /** UTF-8 source copy → English. Product names, paths and process logs stay unchanged. */
 export const english: Readonly<Record<string, string>> = {
+  "Enter — отправить, Shift+Enter — новая строка. История хранится только в текущем сеансе.": "Enter to send, Shift+Enter for a new line. History is kept only for this session.",
+  "Опишите идею или задайте вопрос о промптах. Можно уточнять предыдущие ответы.": "Describe an idea or ask about prompts. You can refine earlier replies.",
+  "Готовим ответ на CPU… Можно переключиться на другую вкладку.": "Preparing a reply on the CPU… You can switch to another section.",
+  "Ответ готов.": "Reply ready.",
+  "Модель и параметры · CPU": "Model and options · CPU",
+  "Вы": "You",
+  "Отправить": "Send",
+  "Сообщение": "Message",
+  "Диалог с помощником": "Assistant conversation",
+  "Диалог": "Chat",
+  "Новый чат начат.": "New chat started.",
+  "Новый чат": "New chat",
   "Чтобы хранить ИИ-модели на другом диске, задайте папку в переменной OLLAMA_MODELS и перезапустите Ollama перед загрузкой.": "To store AI models on another drive, set the OLLAMA_MODELS folder and restart Ollama before downloading.",
   "Промпт готов. Его можно отредактировать перед копированием.": "Your prompt is ready. You can edit it before copying.",
   "Готовим промпт на CPU… Это может занять несколько минут. Окно можно закрыть.": "Preparing a prompt on the CPU… This may take a few minutes. You can close this window.",

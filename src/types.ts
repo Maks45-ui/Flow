@@ -1,4 +1,4 @@
-export type Page = "home" | "gallery" | "models" | "manage-models" | "settings";
+export type Page = "home" | "gallery" | "models" | "manage-models" | "prompt-assistant" | "settings";
 export type TaskPhase = "idle" | "checking" | "cloning" | "venv" | "dependencies" | "verifying" | "starting" | "stabilizing" | "ready" | "running" | "stopping" | "log" | "model_error" | "paused" | "done" | "error" | "cancelled";
 
 export interface PackageInfo {
@@ -263,5 +263,6 @@ declare global {
 }
 
 
-export interface PromptAssistantRequest { model: string; description: string; action: "improve" | "translate" | "variants"; family: "sd15" | "sdxl" | "illustrious"; }
-export interface PromptAssistantResult { prompt: string; negative: string; variants: string[]; }
+export interface PromptChatTurn { role: "user" | "assistant"; content: string; }
+export interface PromptAssistantRequest { history?: PromptChatTurn[]; model: string; description: string; action: "chat" | "improve" | "translate" | "variants"; family: "sd15" | "sdxl" | "illustrious"; }
+export interface PromptAssistantResult { reply?: string; prompt: string; negative: string; variants: string[]; }

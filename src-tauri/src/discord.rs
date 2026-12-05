@@ -73,7 +73,7 @@ mod windows {
             let state = match page.as_str() {
                 "home" => "Главная", "gallery" => "Просмотр галереи",
                 "models" => "Загрузка моделей", "manage-models" => "Управление моделями",
-                "settings" => "В настройках", _ => return,
+                "prompt-assistant" => "Обсуждает промпты", "settings" => "В настройках", _ => return,
             };
             let started = *STARTED.get_or_init(|| SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs());
             let connection = CONNECTION.get_or_init(|| Mutex::new(None));

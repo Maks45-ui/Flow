@@ -10,70 +10,107 @@ async function setup(overrides = {}) {
   for (const key of ['window','document','localStorage','Text','Element','Node','NodeFilter','MutationObserver','CustomEvent']) globalThis[key] = key === 'window' ? window : window[key];
   document.write(readFileSync(new URL('../index.html',import.meta.url),'utf8').replace(/<script[^>]*>[\s\S]*?<\/script>/g,''));
   localStorage.setItem('flow.language','ru');
-  const copied = [];
-  const requests = [];
+  const copied = [], requests = [];
   const api = {
     listPromptModels: async () => ['local:small'],
-    assistPrompt: async request => { requests.push(request); return {prompt:'<b>forest</b>',negative:'blur',variants:['forest in sunlight','forest at night','foggy forest']}; },
-    copyPromptText: async text => copied.push(text),
-    openPromptSetup: async () => {}, ...overrides
+    assistPrompt: async request => { requests.push(request); return {reply:'Готово',prompt:'<b>forest</b>',negative:'blur',variants:['forest in sunlight','forest at night','foggy forest']}; },
+    copyPromptText: async text => copied.push(text), openPromptSetup: async () => {}, ...overrides
   };
-  let source = readFileSync(new URL('../src/prompt-assistant.ts',import.meta.url),'utf8')
+  const source = readFileSync(new URL('../src/prompt-assistant.ts',import.meta.url),'utf8')
     .replace('import "./prompt-assistant.css";','')
     .replace('from "./i18n"',`from "${new URL('../src/i18n.ts',import.meta.url).href}"`);
   const compiled = ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;
   const {initializePromptAssistant} = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}#${Math.random()}`);
-  initializePromptAssistant(api);
-  document.querySelector('[data-open-prompt-assistant]').click();
-  await flush();
-  return {window,copied,requests,dialog:document.getElementById('prompt-assistant-dialog')};
+  const controller = initializePromptAssistant(api);
+  controller.open(); await flush();
+  const root = document.getElementById('prompt-assistant-workspace');
+  const submit = async text => {
+    const description = root.querySelector('#assistant-description'); description.value = text;
+    description.dispatchEvent(new window.Event('input'));
+    root.querySelector('#assistant-form').dispatchEvent(new window.Event('submit',{cancelable:true}));
+    await flush();
+  };
+  return {window,copied,requests,root,controller,submit};
 }
 
-test('assistant sends typed choices, displays plain text and copies edited results',async()=>{
-  const {window,copied,requests,dialog} = await setup();
-  const description = dialog.querySelector('#assistant-description');
-  description.value = 'Лес в тумане'; description.dispatchEvent(new window.Event('input'));
-  dialog.querySelector('#assistant-action').value = 'variants';
-  dialog.querySelector('#assistant-family').value = 'illustrious';
-  dialog.querySelector('#assistant-form').dispatchEvent(new window.Event('submit',{cancelable:true}));
-  await flush();
-  assert.deepEqual(requests,[{model:'local:small',description:'Лес в тумане',action:'variants',family:'illustrious'}]);
-  assert.equal(dialog.querySelector('#assistant-positive').value,'<b>forest</b>');
-  assert.equal(dialog.querySelector('b'),null);
-  assert.equal(dialog.querySelectorAll('.assistant-variant').length,3);
-  dialog.querySelector('#assistant-positive').value = 'edited forest';
-  dialog.querySelector('[data-copy-assistant="positive"]').click(); await flush();
+test('assistant is below model management and copies editable results safely',async()=>{
+  const {window,copied,requests,root,submit} = await setup();
+  assert.equal(document.querySelector('[data-page="manage-models"]').nextElementSibling.dataset.page,'prompt-assistant');
+  assert.equal(document.querySelector('#prompt-assistant-dialog'),null);
+  root.querySelector('#assistant-action').value = 'variants';
+  root.querySelector('#assistant-family').value = 'illustrious';
+  await submit('Лес в тумане');
+  assert.deepEqual(requests,[{model:'local:small',description:'Лес в тумане',action:'variants',family:'illustrious',history:[]}]);
+  assert.equal(root.querySelector('.assistant-positive').value,'<b>forest</b>');
+  assert.equal(root.querySelector('b'),null);
+  assert.equal(root.querySelectorAll('.assistant-variant').length,3);
+  root.querySelector('.assistant-positive').value = 'edited forest';
+  root.querySelector('.assistant-positive').dispatchEvent(new window.Event('input'));
+  root.querySelector('.assistant-output button').click(); await flush();
   assert.deepEqual(copied,['edited forest']);
   await window.happyDOM.close();
 });
 
-test('offline assistant offers setup without blocking the rest of Flow',async()=>{
-  const {window,dialog,requests} = await setup({listPromptModels:async()=>{throw new Error('Ollama offline');}});
-  assert.equal(dialog.querySelector('.assistant-setup').open,true);
-  assert.equal(dialog.querySelector('#assistant-generate').disabled,true);
-  assert.match(dialog.querySelector('#assistant-status').textContent,/offline/);
-  dialog.querySelector('[data-assistant-close]').click();
-  assert.equal(dialog.open,false);
+test('offline chat offers setup without blocking navigation',async()=>{
+  const {window,root,requests} = await setup({listPromptModels:async()=>{throw new Error('Ollama offline');}});
+  assert.equal(root.querySelector('.assistant-setup').open,true);
+  assert.equal(root.querySelector('.assistant-parameters').open,true);
+  assert.equal(root.querySelector('#assistant-generate').disabled,true);
+  assert.match(root.querySelector('#assistant-status').textContent,/offline/);
+  assert.equal(document.querySelector('dialog[open]'),null);
   assert.equal(requests.length,0);
   await window.happyDOM.close();
 });
 
-test('closing and reopening during a request preserves one task and its result',async()=>{
-  let finish;
-  let calls = 0;
-  const {window,dialog} = await setup({assistPrompt:()=>{calls++; return new Promise(resolve=>{finish=resolve;});}});
-  const description = dialog.querySelector('#assistant-description');
+test('switching sections preserves the pending request and prevents duplicate tasks',async()=>{
+  let finish, calls = 0;
+  const {window,root,controller} = await setup({assistPrompt:()=>{calls++; return new Promise(resolve=>{finish=resolve;});}});
+  const description = root.querySelector('#assistant-description');
   description.value = 'forest'; description.dispatchEvent(new window.Event('input'));
-  const form = dialog.querySelector('#assistant-form');
+  const form = root.querySelector('#assistant-form');
   form.dispatchEvent(new window.Event('submit',{cancelable:true}));
   form.dispatchEvent(new window.Event('submit',{cancelable:true}));
   assert.equal(calls,1);
-  dialog.querySelector('[data-assistant-close]').click();
-  document.querySelector('[data-open-prompt-assistant]').click();
-  assert.equal(dialog.querySelector('#assistant-generate').disabled,true);
-  finish({prompt:'forest',negative:'blur',variants:[]}); await flush();
-  assert.equal(dialog.querySelector('#assistant-result').hidden,false);
-  assert.equal(dialog.querySelector('#assistant-positive').value,'forest');
-  assert.equal(dialog.querySelector('#assistant-generate').disabled,false);
+  assert.equal(root.querySelector('#assistant-new-chat').disabled,true);
+  document.body.dataset.page = 'gallery';
+  controller.open();
+  finish({reply:'Done',prompt:'forest',negative:'blur',variants:[]}); await flush();
+  assert.equal(root.querySelectorAll('.assistant-message').length,2);
+  assert.equal(root.querySelector('.assistant-positive').value,'forest');
+  assert.equal(root.querySelector('#assistant-new-chat').disabled,false);
+  await window.happyDOM.close();
+});
+
+test('follow-ups include previous turns and new chat clears context',async()=>{
+  const {window,root,requests,submit} = await setup();
+  await submit('Лес');
+  await submit('Сделай ночью');
+  assert.equal(requests[1].history.length,2);
+  assert.deepEqual(requests[1].history[0],{role:'user',content:'Лес'});
+  assert.equal(requests[1].history[1].role,'assistant');
+  assert.match(requests[1].history[1].content,/forest/);
+  assert.equal(root.querySelectorAll('.assistant-message').length,4);
+  root.querySelector('#assistant-new-chat').click();
+  await submit('Новая идея');
+  assert.deepEqual(requests[2].history,[]);
+  assert.equal(root.querySelectorAll('.assistant-message').length,2);
+  await window.happyDOM.close();
+});
+
+test('chat displays questions and explanations without requiring a generated prompt',async()=>{
+  const {window,root,submit} = await setup({assistPrompt:async()=>({reply:'Какой стиль вы хотите?',prompt:'',negative:'',variants:[]})});
+  await submit('Помоги выбрать стиль');
+  assert.match(root.querySelector('.assistant-message-assistant').textContent,/Какой стиль/);
+  assert.equal(root.querySelector('.assistant-positive'),null);
+  await window.happyDOM.close();
+});
+
+test('chat context keeps complete Unicode characters at its size boundary',async()=>{
+  const {window,requests,submit} = await setup();
+  const text = 'x'.repeat(3999) + '🌙';
+  await submit(text);
+  await submit('Продолжи');
+  assert.equal(requests[1].history[0].content,text);
+  assert.equal(Array.from(requests[1].history[0].content).length,4000);
   await window.happyDOM.close();
 });
