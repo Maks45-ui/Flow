@@ -202,3 +202,44 @@ test('cancelling folder selection downloads nothing; installation failures allow
   assert.equal(modal.open,true); assert.equal(calls,1);
   await window.happyDOM.close();
 });
+
+test('follow-up edits send the full manually edited base even after a discussion-only answer',async()=>{
+  const calls=[];
+  const original='Alice, watercolor, '+ 'detailed texture, '.repeat(260) + 'front view';
+  const {window,root,submit}=await setup({assistPrompt:async request=>{
+    calls.push(request);
+    return calls.length===1 ? {reply:'Готово',prompt:original,negative:'bad anatomy',variants:[]} : {reply:'Какой ракурс нужен?',prompt:'',negative:'',variants:[]};
+  }});
+  await submit('Создай персонажа');
+  const positive=root.querySelector('.assistant-positive');
+  positive.value=original.replace('Alice','My character'); positive.dispatchEvent(new window.Event('input'));
+  const negative=root.querySelector('.assistant-negative');
+  negative.value='bad anatomy, blur'; negative.dispatchEvent(new window.Event('input'));
+  await submit('Поменяй положение камеры');
+  assert.deepEqual(calls[1].basePrompt,{prompt:positive.value,negative:negative.value});
+  assert.ok(calls[1].basePrompt.prompt.length>4000);
+  assert.match(root.querySelector('#assistant-edit-status').textContent,/Бережная/);
+  await submit('Снизу');
+  assert.deepEqual(calls[2].basePrompt,calls[1].basePrompt);
+  root.querySelector('#assistant-action').value='improve';
+  await submit('Поменяй только ракурс'); assert.deepEqual(calls[3].basePrompt,calls[1].basePrompt);
+  root.querySelector('#assistant-new-chat').click();
+  await submit('Другая идея'); assert.equal(calls[4].basePrompt,undefined);
+  await window.happyDOM.close();
+});
+
+test('old answers cannot silently replace the current base; selecting them explicitly restores it',async()=>{
+  const calls=[];
+  const {window,root,submit}=await setup({assistPrompt:async request=>{
+    calls.push(request); return {reply:'Готово',prompt:calls.length===1?'Alice, watercolor, front view':'Alice, watercolor, side view',negative:'blur',variants:[]};
+  }});
+  await submit('Портрет'); await submit('Камера сбоку');
+  const older=root.querySelector('.assistant-positive');
+  older.value='Alice, ink style, front view'; older.dispatchEvent(new window.Event('input'));
+  await submit('Что дальше?');
+  assert.equal(calls[2].basePrompt.prompt,'Alice, watercolor, side view');
+  root.querySelector('[data-assistant-base]').click();
+  await submit('Камера снизу');
+  assert.equal(calls[3].basePrompt.prompt,'Alice, ink style, front view');
+  await window.happyDOM.close();
+});

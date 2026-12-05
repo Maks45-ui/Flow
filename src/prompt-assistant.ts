@@ -14,7 +14,7 @@ export function initializePromptAssistant(api: FlowAPI): { open(): void } {
   const dialog = required<HTMLElement>(document, "#prompt-assistant-workspace");
   dialog.innerHTML = `<header class="assistant-header"><div class="assistant-heading"><span class="assistant-brand">Flow AI</span><details class="assistant-parameters"><summary><span id="assistant-model-name" translate="no">Модель</span><span aria-hidden="true">⌄</span></summary><div class="assistant-parameters-panel"><div class="assistant-controls"><label>Локальная ИИ-модель<select id="assistant-model" required translate="no"></select></label><button class="secondary-button" id="assistant-refresh" type="button">Обновить модели</button><label>Семейство изображений<select id="assistant-family"><option value="sd15">SD 1.5</option><option value="sdxl" selected>SDXL</option><option value="illustrious">Illustrious</option></select></label><label>Действие<select id="assistant-action"><option value="chat" selected>Диалог</option><option value="improve">Улучшить промпт</option><option value="translate">Перевести на английский</option><option value="variants">Создать 3 варианта</option></select></label></div><details class="assistant-setup"><summary>Первоначальная настройка</summary><p>Нажмите «Установить Ollama»: Flow скачает программу и модель в выбранную папку. Ручная настройка не нужна.</p><button class="secondary-button" data-assistant-setup type="button">Установить Ollama</button><p>Для ручной установки (необязательно):</p><code translate="no">ollama pull huihui_ai/qwen3-abliterated:1.7b</code><button class="secondary-button" data-assistant-command type="button">Копировать команду</button><p>Чтобы хранить ИИ-модели на другом диске, задайте папку в переменной OLLAMA_MODELS и перезапустите Ollama перед загрузкой.</p><p>Модель помощника хранится в Ollama отдельно от моделей WebUI. Flow не добавляет фильтр текста; ограничения ответов зависят от выбранной модели.</p></details><p class="assistant-local-note">Локально · CPU · Модель выгружается после ответа</p></div></details></div><button class="assistant-new-chat" id="assistant-new-chat" type="button" title="Новый чат" aria-label="Новый чат"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 5H5v14h14v-7M15 4l5 5M10 14l2-5 7-7 5 5-7 7z"/></svg><span>Новый чат</span></button></header>
     <div id="assistant-messages" class="assistant-messages" role="log" aria-label="Диалог с помощником" aria-live="polite"></div>
-    <div class="assistant-composer-area"><form id="assistant-form"><textarea id="assistant-description" rows="1" maxlength="8000" placeholder="Напишите сообщение…" aria-label="Сообщение" required></textarea><div class="assistant-composer-tools"><button class="assistant-tool" id="assistant-options" type="button" aria-label="Модель и параметры" title="Модель и параметры"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 7h16M4 17h16M8 4v6M16 14v6"/></svg></button><button id="assistant-generate" type="submit" disabled aria-label="Отправить" title="Отправить"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button></div></form><span id="assistant-status" role="status" aria-live="polite"></span><small class="assistant-chat-hint">Enter — отправить · Shift+Enter — новая строка</small></div>`;
+    <div class="assistant-composer-area"><form id="assistant-form"><textarea id="assistant-description" rows="1" maxlength="8000" placeholder="Напишите сообщение…" aria-label="Сообщение" required></textarea><div class="assistant-composer-tools"><button class="assistant-tool" id="assistant-options" type="button" aria-label="Модель и параметры" title="Модель и параметры"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 7h16M4 17h16M8 4v6M16 14v6"/></svg></button><span id="assistant-edit-status" class="assistant-edit-status"></span><button id="assistant-generate" type="submit" disabled aria-label="Отправить" title="Отправить"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button></div></form><span id="assistant-status" role="status" aria-live="polite"></span><small class="assistant-chat-hint">Enter — отправить · Shift+Enter — новая строка</small></div>`;
   const model = required<HTMLSelectElement>(dialog, "#assistant-model");
   const family = required<HTMLSelectElement>(dialog, "#assistant-family");
   const action = required<HTMLSelectElement>(dialog, "#assistant-action");
@@ -27,6 +27,8 @@ export function initializePromptAssistant(api: FlowAPI): { open(): void } {
   const clear = required<HTMLButtonElement>(dialog, "#assistant-new-chat");
   const parameters = required<HTMLDetailsElement>(dialog, ".assistant-parameters");
   let history: PromptChatTurn[] = [];
+  let basePrompt: { prompt: string; negative: string } | null = null;
+  let baseRevision = 0;
   let busy = false;
   let installing = false;
   let loading = false;
@@ -36,6 +38,9 @@ export function initializePromptAssistant(api: FlowAPI): { open(): void } {
     refresh.disabled = installing || busy || loading;
     model.disabled = family.disabled = action.disabled = busy;
     clear.disabled = busy;
+    dialog.querySelectorAll<HTMLTextAreaElement>(".assistant-output textarea").forEach(field => { field.disabled = busy; });
+    dialog.querySelectorAll<HTMLButtonElement>("[data-assistant-base]").forEach(button => { button.disabled = busy; });
+    required<HTMLElement>(dialog, "#assistant-edit-status").textContent = basePrompt && (action.value === "chat" || action.value === "improve") ? translate("Бережная правка") : "";
     required<HTMLButtonElement>(dialog, "#assistant-install").disabled = busy;
     required<HTMLElement>(dialog, "#assistant-model-name").textContent = model.value || translate("Выберите модель");
     dialog.setAttribute("aria-busy", String(busy));
@@ -76,7 +81,7 @@ export function initializePromptAssistant(api: FlowAPI): { open(): void } {
     return bubble;
   };
   const reset = (): void => {
-    history = []; messages.replaceChildren(); description.value = "";
+    history = []; basePrompt = null; baseRevision++; messages.replaceChildren(); description.value = "";
     const empty = document.createElement("div"); empty.className = "assistant-chat-empty";
     const heading = document.createElement("h2"); heading.textContent = translate("С чего начнём?");
     const intro = document.createElement("p"); intro.textContent = translate("Помогу превратить вашу идею в хороший промпт.");
@@ -105,7 +110,8 @@ export function initializePromptAssistant(api: FlowAPI): { open(): void } {
     const positive = document.createElement("textarea"); positive.className = "assistant-positive";
     const negative = document.createElement("textarea"); negative.className = "assistant-negative";
     positive.value = output.prompt; negative.value = output.negative;
-    const sync = (): void => { turn.content = [output.reply ?? "", "Prompt: " + positive.value, "Negative prompt: " + negative.value, ...output.variants].join("\n"); };
+    let revision = output.prompt ? ++baseRevision : 0;
+    const sync = (): void => { if (revision && revision === baseRevision) basePrompt = { prompt: positive.value, negative: negative.value }; turn.content = [output.reply ?? "", "Prompt: " + positive.value, "Negative prompt: " + negative.value, ...output.variants].join("\n"); };
     sync();
     if (output.prompt) {
       const fields = document.createElement("div"); fields.className = "assistant-output";
@@ -125,7 +131,18 @@ export function initializePromptAssistant(api: FlowAPI): { open(): void } {
         const edit = document.createElement("button"); edit.type = "button"; edit.textContent = translate("Редактировать");
         edit.setAttribute("aria-expanded", "false");
         edit.addEventListener("click", () => { field.hidden = !field.hidden; preview.hidden = !field.hidden; edit.setAttribute("aria-expanded", String(!field.hidden)); if (!field.hidden) field.focus(); });
-        actions.append(button, edit); section.append(heading, preview, field, actions); fields.append(section);
+        actions.append(button, edit);
+        if (name === "Промпт") {
+          const use = document.createElement("button"); use.type = "button"; use.dataset.assistantBase = "";
+          use.textContent = translate("Взять за основу");
+          use.addEventListener("click", () => {
+            if (busy || !positive.value.trim()) return;
+            revision = ++baseRevision; basePrompt = { prompt: positive.value, negative: negative.value };
+            action.value = "chat"; status.textContent = translate("Промпт выбран основой. Опишите только нужное изменение."); update(); description.focus();
+          });
+          actions.append(use);
+        }
+        section.append(heading, preview, field, actions); fields.append(section);
       }
       bubble.append(fields);
     }
@@ -141,7 +158,7 @@ export function initializePromptAssistant(api: FlowAPI): { open(): void } {
   required<HTMLFormElement>(dialog, "#assistant-form").addEventListener("submit", async event => {
     event.preventDefault();
     if (installing || busy || loading || !model.value || !description.value.trim()) return;
-    const request: PromptAssistantRequest = { model: model.value, description: description.value.trim(), action: action.value as PromptAssistantRequest["action"], family: family.value as PromptAssistantRequest["family"], history: context() };
+    const request: PromptAssistantRequest = { model: model.value, description: description.value.trim(), action: action.value as PromptAssistantRequest["action"], family: family.value as PromptAssistantRequest["family"], history: context(), ...(basePrompt && (action.value === "chat" || action.value === "improve") ? { basePrompt: { ...basePrompt } } : {}) };
     messages.querySelector(".assistant-chat-empty")?.remove();
     addMessage("user", request.description);
     description.value = ""; description.style.height = ""; parameters.open = false;
@@ -158,6 +175,7 @@ export function initializePromptAssistant(api: FlowAPI): { open(): void } {
     } catch (error) { pending.remove(); status.textContent = ""; addMessage("error", message(error)); if (!description.value) description.value = request.description; }
     finally { busy = false; update(); }
   });
+  action.addEventListener("change", update);
   refresh.addEventListener("click", () => void load());
   description.addEventListener("input", () => { description.style.height = "auto"; description.style.height = Math.min(description.scrollHeight, 160) + "px"; update(); });
   required<HTMLButtonElement>(dialog, "#assistant-options").addEventListener("click", () => { parameters.open = !parameters.open; });
