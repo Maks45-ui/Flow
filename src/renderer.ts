@@ -459,6 +459,7 @@ function showPage(page: Page): void {
     hasLoadedCatalog = true;
     void searchModels();
   }
+  if (page === "prompt-assistant") promptAssistant.open();
   if (page === "manage-models") { void modelManager.refresh(); void workspaceTools.refresh(); }
   if (page === "gallery") void refreshGallery();
   else hideGalleryContextMenu();
@@ -1276,7 +1277,7 @@ function onTask(event: TaskEvent): void {
 document.querySelectorAll<HTMLButtonElement>(".nav-item").forEach((button) => {
   button.addEventListener("click", () => {
     const page = button.dataset.page;
-    if (page === "home" || page === "gallery" || page === "models" || page === "manage-models" || page === "settings") {
+    if (page === "home" || page === "gallery" || page === "models" || page === "manage-models" || page === "prompt-assistant" || page === "settings") {
       showPage(page);
     }
   });
@@ -1719,4 +1720,5 @@ void window.flow.setPage("home").catch(() => { /* Discord may be unavailable. */
 
 initializeModelFolders(flowApi, async () => { await modelManager.refresh(); await workspaceTools.refresh(); }, notify);
 
-initializePromptAssistant(flowApi);
+const promptAssistant = initializePromptAssistant(flowApi);
+document.querySelectorAll<HTMLButtonElement>("[data-open-prompt-assistant]").forEach(button => button.addEventListener("click", () => showPage("prompt-assistant")));
