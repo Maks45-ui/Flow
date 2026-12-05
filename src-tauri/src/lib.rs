@@ -10,6 +10,7 @@ mod maintenance;
 mod managed_tools;
 mod model_manager;
 mod workspace;
+mod prompt_assistant;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -606,11 +607,16 @@ pub fn run() {
         .manage(Arc::new(installer::InstallControl::default()))
         .manage(installer::WebuiControl::default())
         .manage(Arc::new(civitai::DownloadControl::default()))
+        .manage(Arc::new(prompt_assistant::PromptControl::default()))
         .setup(|app| {
             generation::start_completion_monitor(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            prompt_assistant::list_prompt_models,
+            prompt_assistant::assist_prompt,
+            prompt_assistant::copy_prompt_text,
+            prompt_assistant::open_prompt_setup,
             gpu_diagnostics::get_gpu_diagnostics,
             amdgpu::install_amdgpu_forge,
             get_state,
