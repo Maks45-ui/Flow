@@ -267,7 +267,8 @@ declare global {
 
 
 export interface PromptChatTurn { role: "user" | "assistant"; content: string; }
-export interface PromptAssistantRequest { history?: PromptChatTurn[]; model: string; description: string; action: "chat" | "improve" | "translate" | "variants"; family: "sd15" | "sdxl" | "illustrious"; }
+export interface PromptBase { prompt: string; negative: string; }
+export interface PromptAssistantRequest { basePrompt?: PromptBase; history?: PromptChatTurn[]; model: string; description: string; action: "chat" | "improve" | "translate" | "variants"; family: "sd15" | "sdxl" | "illustrious"; }
 export interface PromptAssistantResult { reply?: string; prompt: string; negative: string; variants: string[]; }
 
 export interface OllamaInstallStatus { running: boolean; stage: string; completed: number; total: number; directory: string; error: string | null; }

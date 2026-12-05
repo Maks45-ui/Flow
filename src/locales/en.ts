@@ -710,4 +710,10 @@ export const english: Readonly<Record<string, string>> = {
 "Запуск Ollama": "Starting Ollama",
 "Нажмите «Установить Ollama»: Flow скачает программу и модель в выбранную папку. Ручная настройка не нужна.": "Click Install Ollama: Flow will download the program and model to your selected folder. No manual setup needed.",
 "Для ручной установки (необязательно):": "For manual installation (optional):",
+"Бережная правка": "Precise editing",
+"Взять за основу": "Use as base",
+"Промпт выбран основой. Опишите только нужное изменение.": "Prompt selected as the base. Describe only the change you want.",
+"Исходный промпт пустой или слишком большой.": "The base prompt is empty or too large.",
+"Модель предложила слишком большую или неточную правку. Исходный промпт сохранён. Уточните, какой фрагмент нужно изменить.": "The model proposed an excessive or imprecise edit. Your original prompt is unchanged. Specify the fragment to edit.",
+"Модель попыталась изменить не только ракурс. Исходный промпт сохранён. Уточните нужное положение камеры.": "The model tried to change more than the camera angle. Your original prompt is unchanged. Specify the camera position.",
 };
