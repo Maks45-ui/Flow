@@ -5,13 +5,18 @@ use tauri::{AppHandle, State};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_opener::OpenerExt;
 
-const ENDPOINT: &str = "http://127.0.0.1:11434";
+
 
 #[derive(Default)]
 pub(crate) struct PromptControl { running: AtomicBool }
-struct RunningGuard(Arc<PromptControl>);
+pub(crate) struct RunningGuard(Arc<PromptControl>);
 impl Drop for RunningGuard {
     fn drop(&mut self) { self.0.running.store(false, Ordering::SeqCst); }
+}
+
+pub(crate) fn lock_prompt(control: Arc<PromptControl>) -> Result<RunningGuard, String> {
+    if control.running.swap(true, Ordering::SeqCst) { return Err("Помощник занят. Дождитесь завершения текущей операции.".into()); }
+    Ok(RunningGuard(control))
 }
 
 #[derive(Deserialize)]
@@ -74,8 +79,9 @@ fn local_model(value: &Value) -> Option<String> {
 }
 
 #[tauri::command]
-pub(crate) async fn list_prompt_models() -> Result<Vec<String>, String> {
-    let response = client(10)?.get(format!("{ENDPOINT}/api/tags")).send().await.map_err(connection_error)?;
+pub(crate) async fn list_prompt_models(app: AppHandle) -> Result<Vec<String>, String> {
+    let endpoint = crate::ollama::ready_endpoint(app).await?;
+    let response = client(10)?.get(format!("{endpoint}/api/tags")).send().await.map_err(connection_error)?;
     let value = response_json(response).await?;
     let mut models: Vec<String> = value["models"].as_array().ok_or("В Ollama не найден список моделей.")?
         .iter().filter_map(local_model).collect();
@@ -134,18 +140,18 @@ fn parse_result(text: &str) -> Result<PromptResult, String> {
 }
 
 #[tauri::command]
-pub(crate) async fn assist_prompt(request: PromptRequest, control: State<'_, Arc<PromptControl>>) -> Result<PromptResult, String> {
+pub(crate) async fn assist_prompt(app: AppHandle, request: PromptRequest, control: State<'_, Arc<PromptControl>>) -> Result<PromptResult, String> {
     validate_request(&request)?;
-    if control.running.swap(true, Ordering::SeqCst) { return Err("Помощник уже готовит ответ. Дождитесь завершения.".into()); }
-    let _guard = RunningGuard(Arc::clone(&*control));
-    if !list_prompt_models().await?.contains(&request.model) { return Err("Выберите установленную локальную GGUF-модель из списка.".into()); }
+    let _guard = lock_prompt(Arc::clone(&*control))?;
+    if !list_prompt_models(app.clone()).await?.contains(&request.model) { return Err("Выберите установленную локальную GGUF-модель из списка.".into()); }
+    let endpoint = crate::ollama::ready_endpoint(app).await?;
     let client = client(240)?;
-    let info = response_json(client.post(format!("{ENDPOINT}/api/show")).json(&json!({"model":request.model})).send().await.map_err(connection_error)?).await?;
+    let info = response_json(client.post(format!("{endpoint}/api/show")).json(&json!({"model":request.model})).send().await.map_err(connection_error)?).await?;
     if info["remote_host"].as_str().is_some_and(|host| !host.is_empty())
         || !info["capabilities"].as_array().is_some_and(|caps| caps.iter().any(|cap| cap.as_str() == Some("completion"))) {
         return Err("Нужна локальная текстовая модель с поддержкой completion.".into());
     }
-    let response = response_json(client.post(format!("{ENDPOINT}/api/generate")).json(&generation_body(&request)).send().await.map_err(connection_error)?).await?;
+    let response = response_json(client.post(format!("{endpoint}/api/generate")).json(&generation_body(&request)).send().await.map_err(connection_error)?).await?;
     let result = parse_result(response["response"].as_str().ok_or("Ollama не вернул текст ответа.")?)?;
     if request.action == "variants" && (result.variants.len() != 3 || result.variants.iter().any(|variant| variant.trim().is_empty())) {
         return Err("Модель не подготовила три варианта. Повторите запрос или выберите другую модель.".into());

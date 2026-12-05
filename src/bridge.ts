@@ -7,6 +7,9 @@ import type { AppState, CheckReport, DownloadedFile, FlowAPI, FlowUpdate, Galler
 
 // The UI only knows this typed contract. System access stays in Rust.
 const nativeFlowApi: FlowAPI = {
+  installOllama: (directory) => invoke<void>("install_ollama", { directory }),
+  getOllamaInstallStatus: () => invoke<import("./types").OllamaInstallStatus>("get_ollama_install_status"),
+  cancelOllamaInstall: () => invoke<void>("cancel_ollama_install"),
   listPromptModels: () => invoke<string[]>("list_prompt_models"),
   assistPrompt: (request) => invoke<import("./types").PromptAssistantResult>("assist_prompt", { request }),
   copyPromptText: (text) => invoke<void>("copy_prompt_text", { text }),
