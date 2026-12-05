@@ -177,6 +177,9 @@ export interface StorageReport {
   files: { path: string; name: string; sizeBytes: number; category: "models" | "outputs" | "packages" }[];
 }
 export interface FlowAPI {
+  installOllama(directory: string): Promise<void>;
+  getOllamaInstallStatus(): Promise<OllamaInstallStatus>;
+  cancelOllamaInstall(): Promise<void>;
   listPromptModels(): Promise<string[]>;
   assistPrompt(request: PromptAssistantRequest): Promise<PromptAssistantResult>;
   copyPromptText(text: string): Promise<void>;
@@ -266,3 +269,5 @@ declare global {
 export interface PromptChatTurn { role: "user" | "assistant"; content: string; }
 export interface PromptAssistantRequest { history?: PromptChatTurn[]; model: string; description: string; action: "chat" | "improve" | "translate" | "variants"; family: "sd15" | "sdxl" | "illustrious"; }
 export interface PromptAssistantResult { reply?: string; prompt: string; negative: string; variants: string[]; }
+
+export interface OllamaInstallStatus { running: boolean; stage: string; completed: number; total: number; directory: string; error: string | null; }

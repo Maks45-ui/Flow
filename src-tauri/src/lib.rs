@@ -11,6 +11,7 @@ mod managed_tools;
 mod model_manager;
 mod workspace;
 mod prompt_assistant;
+mod ollama;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -608,11 +609,15 @@ pub fn run() {
         .manage(installer::WebuiControl::default())
         .manage(Arc::new(civitai::DownloadControl::default()))
         .manage(Arc::new(prompt_assistant::PromptControl::default()))
+        .manage(Arc::new(ollama::OllamaControl::default()))
         .setup(|app| {
             generation::start_completion_monitor(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            ollama::install_ollama,
+            ollama::get_ollama_install_status,
+            ollama::cancel_ollama_install,
             prompt_assistant::list_prompt_models,
             prompt_assistant::assist_prompt,
             prompt_assistant::copy_prompt_text,
@@ -679,8 +684,9 @@ pub fn run() {
             workspace::get_storage_report,
             civitai::get_preview
         ])
-        .run(tauri::generate_context!())
-        .expect("failed to run Flow");
+        .build(tauri::generate_context!())
+        .expect("failed to run Flow")
+        .run(|app, event| { if matches!(event, tauri::RunEvent::Exit) { ollama::shutdown(app); } });
 }
 
 #[cfg(windows)]

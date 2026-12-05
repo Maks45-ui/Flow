@@ -1,6 +1,7 @@
 import type { FlowAPI, PromptAssistantResult, PromptAssistantRequest, PromptChatTurn } from "./types";
 import { translate } from "./i18n";
 import "./prompt-assistant.css";
+import { initializeOllamaSetup } from "./ollama-setup";
 
 function required<T extends HTMLElement>(root: ParentNode, selector: string): T {
   const element = root.querySelector<T>(selector);
@@ -11,7 +12,7 @@ function message(error: unknown): string { return error instanceof Error ? error
 
 export function initializePromptAssistant(api: FlowAPI): { open(): void } {
   const dialog = required<HTMLElement>(document, "#prompt-assistant-workspace");
-  dialog.innerHTML = `<header class="assistant-header"><div class="assistant-heading"><span class="assistant-brand">Flow AI</span><details class="assistant-parameters"><summary><span id="assistant-model-name" translate="no">Модель</span><span aria-hidden="true">⌄</span></summary><div class="assistant-parameters-panel"><div class="assistant-controls"><label>Локальная ИИ-модель<select id="assistant-model" required translate="no"></select></label><button class="secondary-button" id="assistant-refresh" type="button">Обновить модели</button><label>Семейство изображений<select id="assistant-family"><option value="sd15">SD 1.5</option><option value="sdxl" selected>SDXL</option><option value="illustrious">Illustrious</option></select></label><label>Действие<select id="assistant-action"><option value="chat" selected>Диалог</option><option value="improve">Улучшить промпт</option><option value="translate">Перевести на английский</option><option value="variants">Создать 3 варианта</option></select></label></div><details class="assistant-setup"><summary>Первоначальная настройка</summary><p>Установите и запустите Ollama. Загрузите локальную модель, затем обновите список.</p><button class="secondary-button" data-assistant-setup type="button">Скачать Ollama</button><p>Небольшая модель с минимумом ограничений:</p><code translate="no">ollama pull huihui_ai/qwen3-abliterated:1.7b</code><button class="secondary-button" data-assistant-command type="button">Копировать команду</button><p>Чтобы хранить ИИ-модели на другом диске, задайте папку в переменной OLLAMA_MODELS и перезапустите Ollama перед загрузкой.</p><p>Модель помощника хранится в Ollama отдельно от моделей WebUI. Flow не добавляет фильтр текста; ограничения ответов зависят от выбранной модели.</p></details><p class="assistant-local-note">Локально · CPU · Модель выгружается после ответа</p></div></details></div><button class="assistant-new-chat" id="assistant-new-chat" type="button" title="Новый чат" aria-label="Новый чат"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 5H5v14h14v-7M15 4l5 5M10 14l2-5 7-7 5 5-7 7z"/></svg><span>Новый чат</span></button></header>
+  dialog.innerHTML = `<header class="assistant-header"><div class="assistant-heading"><span class="assistant-brand">Flow AI</span><details class="assistant-parameters"><summary><span id="assistant-model-name" translate="no">Модель</span><span aria-hidden="true">⌄</span></summary><div class="assistant-parameters-panel"><div class="assistant-controls"><label>Локальная ИИ-модель<select id="assistant-model" required translate="no"></select></label><button class="secondary-button" id="assistant-refresh" type="button">Обновить модели</button><label>Семейство изображений<select id="assistant-family"><option value="sd15">SD 1.5</option><option value="sdxl" selected>SDXL</option><option value="illustrious">Illustrious</option></select></label><label>Действие<select id="assistant-action"><option value="chat" selected>Диалог</option><option value="improve">Улучшить промпт</option><option value="translate">Перевести на английский</option><option value="variants">Создать 3 варианта</option></select></label></div><details class="assistant-setup"><summary>Первоначальная настройка</summary><p>Нажмите «Установить Ollama»: Flow скачает программу и модель в выбранную папку. Ручная настройка не нужна.</p><button class="secondary-button" data-assistant-setup type="button">Установить Ollama</button><p>Для ручной установки (необязательно):</p><code translate="no">ollama pull huihui_ai/qwen3-abliterated:1.7b</code><button class="secondary-button" data-assistant-command type="button">Копировать команду</button><p>Чтобы хранить ИИ-модели на другом диске, задайте папку в переменной OLLAMA_MODELS и перезапустите Ollama перед загрузкой.</p><p>Модель помощника хранится в Ollama отдельно от моделей WebUI. Flow не добавляет фильтр текста; ограничения ответов зависят от выбранной модели.</p></details><p class="assistant-local-note">Локально · CPU · Модель выгружается после ответа</p></div></details></div><button class="assistant-new-chat" id="assistant-new-chat" type="button" title="Новый чат" aria-label="Новый чат"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 5H5v14h14v-7M15 4l5 5M10 14l2-5 7-7 5 5-7 7z"/></svg><span>Новый чат</span></button></header>
     <div id="assistant-messages" class="assistant-messages" role="log" aria-label="Диалог с помощником" aria-live="polite"></div>
     <div class="assistant-composer-area"><form id="assistant-form"><textarea id="assistant-description" rows="1" maxlength="8000" placeholder="Напишите сообщение…" aria-label="Сообщение" required></textarea><div class="assistant-composer-tools"><button class="assistant-tool" id="assistant-options" type="button" aria-label="Модель и параметры" title="Модель и параметры"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 7h16M4 17h16M8 4v6M16 14v6"/></svg></button><button id="assistant-generate" type="submit" disabled aria-label="Отправить" title="Отправить"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button></div></form><span id="assistant-status" role="status" aria-live="polite"></span><small class="assistant-chat-hint">Enter — отправить · Shift+Enter — новая строка</small></div>`;
   const model = required<HTMLSelectElement>(dialog, "#assistant-model");
@@ -27,13 +28,15 @@ export function initializePromptAssistant(api: FlowAPI): { open(): void } {
   const parameters = required<HTMLDetailsElement>(dialog, ".assistant-parameters");
   let history: PromptChatTurn[] = [];
   let busy = false;
+  let installing = false;
   let loading = false;
   let loaded = false;
   const update = (): void => {
-    generate.disabled = busy || loading || !model.value || !description.value.trim();
-    refresh.disabled = busy || loading;
+    generate.disabled = installing || busy || loading || !model.value || !description.value.trim();
+    refresh.disabled = installing || busy || loading;
     model.disabled = family.disabled = action.disabled = busy;
     clear.disabled = busy;
+    required<HTMLButtonElement>(dialog, "#assistant-install").disabled = busy;
     required<HTMLElement>(dialog, "#assistant-model-name").textContent = model.value || translate("Выберите модель");
     dialog.setAttribute("aria-busy", String(busy));
   };
@@ -42,7 +45,7 @@ export function initializePromptAssistant(api: FlowAPI): { open(): void } {
     catch (error) { status.textContent = message(error); }
   };
   const load = async (): Promise<void> => {
-    if (busy || loading) return;
+    if (installing || busy || loading) return;
     loading = true; update(); status.textContent = translate("Проверяем Ollama…");
     try {
       const names = await api.listPromptModels();
@@ -137,7 +140,7 @@ export function initializePromptAssistant(api: FlowAPI): { open(): void } {
   };
   required<HTMLFormElement>(dialog, "#assistant-form").addEventListener("submit", async event => {
     event.preventDefault();
-    if (busy || loading || !model.value || !description.value.trim()) return;
+    if (installing || busy || loading || !model.value || !description.value.trim()) return;
     const request: PromptAssistantRequest = { model: model.value, description: description.value.trim(), action: action.value as PromptAssistantRequest["action"], family: family.value as PromptAssistantRequest["family"], history: context() };
     messages.querySelector(".assistant-chat-empty")?.remove();
     addMessage("user", request.description);
@@ -164,7 +167,7 @@ export function initializePromptAssistant(api: FlowAPI): { open(): void } {
     try { localStorage.setItem("flow.promptAssistant.model", model.value); } catch { /* Session only. */ }
     update();
   });
-  required<HTMLButtonElement>(dialog, "[data-assistant-setup]").addEventListener("click", () => { void api.openPromptSetup().catch(error => { status.textContent = message(error); }); });
+
   required<HTMLButtonElement>(dialog, "[data-assistant-command]").addEventListener("click", () => void copy("ollama pull huihui_ai/qwen3-abliterated:1.7b"));
   clear.addEventListener("click", () => { if (!busy) { reset(); status.textContent = translate("Новый чат начат."); description.focus(); } });
   description.addEventListener("keydown", event => {
@@ -172,9 +175,10 @@ export function initializePromptAssistant(api: FlowAPI): { open(): void } {
       event.preventDefault(); required<HTMLFormElement>(dialog,"#assistant-form").requestSubmit();
     }
   });
+  initializeOllamaSetup(dialog, api, value => { installing = value; update(); }, async () => { loaded = false; await load(); });
   reset();
   return { open(): void {
-    if (!loaded && !busy) void load();
+    if (!loaded && !busy && !installing) void load();
     messages.scrollTop = messages.scrollHeight;
     if (!busy) description.focus();
   } };

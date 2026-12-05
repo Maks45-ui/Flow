@@ -16,7 +16,13 @@ async function setup(overrides = {}) {
     assistPrompt: async request => { requests.push(request); return {reply:'Готово',prompt:'<b>forest</b>',negative:'blur',variants:['forest in sunlight','forest at night','foggy forest']}; },
     copyPromptText: async text => copied.push(text), openPromptSetup: async () => {}, ...overrides
   };
+  const ollamaSource = readFileSync(new URL('../src/ollama-setup.ts',import.meta.url),'utf8')
+    .replace('import "./ollama-setup.css";','')
+    .replace('from "./i18n"',`from "${new URL('../src/i18n.ts',import.meta.url).href}"`);
+  const ollamaCompiled = ts.transpileModule(ollamaSource,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;
+  const ollamaUrl = `data:text/javascript;base64,${Buffer.from(ollamaCompiled).toString('base64')}#${Math.random()}`;
   const source = readFileSync(new URL('../src/prompt-assistant.ts',import.meta.url),'utf8')
+    .replace('from "./ollama-setup"',`from "${ollamaUrl}"`)
     .replace('import "./prompt-assistant.css";','')
     .replace('from "./i18n"',`from "${new URL('../src/i18n.ts',import.meta.url).href}"`);
   const compiled = ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;
@@ -143,5 +149,56 @@ test('prompt is readable by default and editing is optional',async()=>{
   root.querySelector('.assistant-answer-actions button:nth-child(2)').click();
   assert.equal(field.hidden,false);
   assert.equal(root.querySelector('.assistant-prompt-section p').hidden,true);
+  await window.happyDOM.close();
+});
+
+test('Ollama installs to the selected drive, prevents duplicate starts and refreshes models',async()=>{
+  let finish, installs = [], cancelled = 0;
+  const {window,root} = await setup({
+    browseInstallationDirectory:async()=> 'D:\\AI tools',
+    installOllama:path=>{ installs.push(path); return new Promise(resolve=>{finish=resolve;}); },
+    getOllamaInstallStatus:async()=>({running:true,stage:'Скачивание Ollama',completed:50,total:100,directory:'D:\\AI tools\\Flow-Ollama',error:null}),
+    cancelOllamaInstall:async()=>{cancelled++;}
+  });
+  root.querySelector('#assistant-install').click();
+  const modal=document.querySelector('.assistant-install-dialog');
+  assert.equal(modal.open,true);
+  assert.equal(modal.querySelector('#ollama-start').disabled,true);
+  modal.querySelector('#ollama-browse').click(); await flush();
+  assert.match(modal.querySelector('.assistant-install-location').textContent,/D:.*AI tools.*Flow-Ollama/);
+  modal.querySelector('#ollama-start').click();
+  modal.querySelector('#ollama-start').click();
+  assert.deepEqual(installs,['D:\\AI tools']);
+  assert.equal(root.querySelector('#assistant-refresh').disabled,true);
+  assert.equal(modal.querySelector('#ollama-browse').disabled,true);
+  modal.close(); root.querySelector('#assistant-install').click();
+  assert.equal(modal.open,true);
+  await new Promise(resolve=>setTimeout(resolve,760));
+  assert.equal(modal.querySelector('progress').value,50);
+  modal.querySelector('#ollama-cancel').click(); await flush(); assert.equal(cancelled,1);
+  finish(); await flush();
+  assert.equal(modal.open,false);
+  assert.equal(root.querySelector('#assistant-model').value,'local:small');
+  assert.equal(root.querySelector('#assistant-refresh').disabled,false);
+  assert.equal(localStorage.getItem('flow.ollama.directory'),'D:\\AI tools');
+  await window.happyDOM.close();
+});
+
+test('cancelling folder selection downloads nothing; installation failures allow retry',async()=>{
+  let choice=null, calls=0;
+  const {window,root}=await setup({
+    browseInstallationDirectory:async()=>choice,
+    installOllama:async()=>{calls++;throw new Error('Not enough disk space');}
+  });
+  root.querySelector('#assistant-install').click();
+  const modal=document.querySelector('.assistant-install-dialog');
+  modal.querySelector('#ollama-browse').click(); await flush();
+  assert.equal(modal.querySelector('#ollama-start').disabled,true); assert.equal(calls,0);
+  choice='E:\\Models'; modal.querySelector('#ollama-browse').click(); await flush();
+  modal.querySelector('#ollama-start').click(); await flush();
+  assert.match(modal.querySelector('#ollama-install-status').textContent,/disk space/);
+  assert.equal(modal.querySelector('#ollama-start').disabled,false);
+  assert.equal(modal.querySelector('#ollama-browse').disabled,false);
+  assert.equal(modal.open,true); assert.equal(calls,1);
   await window.happyDOM.close();
 });

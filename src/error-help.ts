@@ -12,7 +12,7 @@ const scopes: Partial<Record<keyof FlowAPI, DiagnosticScope>> = {
   downloadModel: "download", pauseDownload: "download", cancelDownload: "download", listDownloads: "download", deleteDownload: "download"
 };
 const starts = new Set<keyof FlowAPI>(["installAmdgpuForge", "installForgeNeo", "installXformers", "repairPackage", "updatePackage", "rollbackPackage", "launchWebUI", "searchModels", "downloadModel"]);
-const passive = new Set<keyof FlowAPI>(["listPromptModels", "assistPrompt", "getGpuDiagnostics", "getState", "getWebUIStatus", "getPreview", "setPage", "onTask", "getPreflight", "openDiagnosticSource"]);
+const passive = new Set<keyof FlowAPI>(["installOllama", "getOllamaInstallStatus", "cancelOllamaInstall", "listPromptModels", "assistPrompt", "getGpuDiagnostics", "getState", "getWebUIStatus", "getPreview", "setPage", "onTask", "getPreflight", "openDiagnosticSource"]);
 const errorText = (error: unknown): string => error instanceof Error ? error.message : typeof error === "string" ? error : "Произошла неизвестная ошибка.";
 const scopeForTask = (event: TaskEvent): DiagnosticScope => event.kind === "xformers" ? "install" : event.kind;
 const cancelled = (message: string): boolean => /^(?:установка|загрузка) (?:отменена|приостановлена)\.?$/i.test(message.trim());
