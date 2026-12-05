@@ -54,7 +54,7 @@ test('assistant is below model management and copies editable results safely',as
 test('offline chat offers setup without blocking navigation',async()=>{
   const {window,root,requests} = await setup({listPromptModels:async()=>{throw new Error('Ollama offline');}});
   assert.equal(root.querySelector('.assistant-setup').open,true);
-  assert.equal(root.querySelector('.assistant-parameters').open,true);
+  assert.equal(root.querySelector('.assistant-parameters').open,false);
   assert.equal(root.querySelector('#assistant-generate').disabled,true);
   assert.match(root.querySelector('#assistant-status').textContent,/offline/);
   assert.equal(document.querySelector('dialog[open]'),null);
@@ -112,5 +112,36 @@ test('chat context keeps complete Unicode characters at its size boundary',async
   await submit('Продолжи');
   assert.equal(requests[1].history[0].content,text);
   assert.equal(Array.from(requests[1].history[0].content).length,4000);
+  await window.happyDOM.close();
+});
+
+test('chat keeps drafts while waiting and closes the settings popover with Escape',async()=>{
+  let finish;
+  const {window,root,submit} = await setup({assistPrompt:()=>new Promise(resolve=>{finish=resolve;})});
+  const parameters=root.querySelector('.assistant-parameters');
+  root.querySelector('#assistant-options').click();
+  assert.equal(parameters.open,true);
+  root.dispatchEvent(new window.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+  assert.equal(parameters.open,false);
+  root.querySelector('.assistant-suggestions button').click();
+  assert.ok(root.querySelector('#assistant-description').value.length>0);
+  await submit('First');
+  const input=root.querySelector('#assistant-description');
+  assert.equal(input.disabled,false);
+  assert.ok(root.querySelector('.assistant-pending'));
+  input.value='My next message';
+  finish({reply:'Answer',prompt:'',negative:'',variants:[]}); await flush();
+  assert.equal(input.value,'My next message');
+  assert.equal(root.querySelector('.assistant-pending'),null);
+  await window.happyDOM.close();
+});
+test('prompt is readable by default and editing is optional',async()=>{
+  const {window,root,submit}=await setup();
+  await submit('Forest');
+  const field=root.querySelector('.assistant-positive');
+  assert.equal(field.hidden,true);
+  root.querySelector('.assistant-answer-actions button:nth-child(2)').click();
+  assert.equal(field.hidden,false);
+  assert.equal(root.querySelector('.assistant-prompt-section p').hidden,true);
   await window.happyDOM.close();
 });

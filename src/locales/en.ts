@@ -683,5 +683,17 @@ export const english: Readonly<Record<string, string>> = {
   "Размеры файлов без учёта сжатия диска.": "File sizes before disk compression.",
   "Результаты": "Outputs",
   "Пакеты": "Packages",
-  "Не удалось сохранить язык. Проверьте доступ к локальному хранилищу.": "Could not save language. Check access to local storage."
+  "Не удалось сохранить язык. Проверьте доступ к локальному хранилищу.": "Could not save language. Check access to local storage.",
+"С чего начнём?": "Where shall we start?",
+"Помогу превратить вашу идею в хороший промпт.": "Let’s turn your idea into a great prompt.",
+"Придумай промпт для портрета": "Create a portrait prompt",
+"Помоги улучшить мой промпт": "Improve my prompt",
+"Переведи промпт на английский": "Translate a prompt into English",
+"Напишите сообщение…": "Message Flow AI…",
+"Выберите модель": "Choose a model",
+"Локально · CPU · Модель выгружается после ответа": "Local · CPU · Model unloads after each reply",
+"Enter — отправить · Shift+Enter — новая строка": "Enter to send · Shift+Enter for a new line",
+"Готовим ответ…": "Thinking…",
+"Модель и параметры": "Model and settings",
+"Редактировать": "Edit",
 };
