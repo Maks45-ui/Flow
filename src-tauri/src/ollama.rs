@@ -17,7 +17,7 @@ pub(crate) struct OllamaControl {
     installing: AtomicBool, cancel: AtomicBool,
     status: Mutex<InstallStatus>, server: Mutex<Option<Server>>,
 }
-struct Server { child: Child, endpoint: String }
+struct Server { child: Child, endpoint: String, directory: PathBuf }
 impl Drop for Server {
     fn drop(&mut self) {
         if self.child.try_wait().is_ok_and(|status| status.is_some()) { return; }
@@ -66,7 +66,7 @@ pub(crate) fn endpoint(app: &AppHandle) -> Result<String, String> {
     let control = app.state::<Arc<OllamaControl>>();
     let mut server = control.server.lock().map_err(err)?;
     if let Some(current) = server.as_mut() {
-        if current.child.try_wait().map_err(err)?.is_none() { return Ok(current.endpoint.clone()); }
+        if current.directory == config.directory && current.child.try_wait().map_err(err)?.is_none() { return Ok(current.endpoint.clone()); }
     }
     *server = None;
     let executable = config.directory.join("runtime/ollama.exe");
@@ -80,7 +80,7 @@ pub(crate) fn endpoint(app: &AppHandle) -> Result<String, String> {
         .env("OLLAMA_HOST", &address).env("OLLAMA_MODELS", config.directory.join("models"))
         .env("OLLAMA_NO_CLOUD", "1").env("OLLAMA_KEEP_ALIVE", "0")
         .stdin(Stdio::null()).stdout(logs.try_clone().map_err(err)?).stderr(logs).spawn().map_err(err)?;
-    let mut managed = Server { child, endpoint: url.clone() }; let probe = local_client(1)?;
+    let mut managed = Server { child, endpoint: url.clone(), directory: config.directory }; let probe = local_client(1)?;
     for _ in 0..60 {
         if managed.child.try_wait().map_err(err)?.is_some() { return Err("Ollama завершилась при запуске. Подробности в ollama.log выбранной папки.".into()); }
         if probe.get(format!("{url}/api/version")).send().is_ok_and(|r| r.status().is_success()) {
@@ -91,7 +91,12 @@ pub(crate) fn endpoint(app: &AppHandle) -> Result<String, String> {
     Err("Ollama не запустилась за отведённое время. Подробности в ollama.log.".into())
 }
 pub(crate) async fn ready_endpoint(app: AppHandle) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || endpoint(&app)).await.map_err(err)?
+    tauri::async_runtime::spawn_blocking(move || {
+        if app.state::<Arc<OllamaControl>>().installing.load(Ordering::SeqCst) {
+            return Err("Дождитесь завершения установки Ollama.".into());
+        }
+        endpoint(&app)
+    }).await.map_err(err)?
 }
 fn safe_entry(name: &Path) -> bool {
     !name.is_absolute() && name.components().all(|c| matches!(c, std::path::Component::Normal(_)))
@@ -179,7 +184,9 @@ fn install(app: &AppHandle, parent: &str, control: &OllamaControl) -> Result<(),
     if !root.join("runtime/ollama.exe").is_file() { download_runtime(&root, control)?; }
     check_cancel(control)?;
     let path = config_path(app)?; fs::create_dir_all(path.parent().ok_or("Недопустимый путь настроек.")?).map_err(err)?;
-    fs::write(&path, serde_json::to_vec(&Config { directory: root }).map_err(err)?).map_err(err)?;
+    let temp = path.with_extension("json.tmp");
+    fs::write(&temp, serde_json::to_vec(&Config { directory: root }).map_err(err)?).map_err(err)?;
+    fs::rename(temp, path).map_err(err)?;
     progress(control, "Запуск Ollama", 0, 0);
     pull_model(&endpoint(app)?, control)?; progress(control, "Готово", 1, 1); Ok(())
 }
@@ -203,10 +210,13 @@ pub(crate) fn get_ollama_install_status(control: State<'_, Arc<OllamaControl>>) 
     control.status.lock().map(|v| v.clone()).map_err(err)
 }
 #[tauri::command]
-pub(crate) fn cancel_ollama_install(control: State<'_, Arc<OllamaControl>>) {
-    if !control.installing.load(Ordering::SeqCst) { return; }
+pub(crate) async fn cancel_ollama_install(control: State<'_, Arc<OllamaControl>>) -> Result<(), String> {
+    if !control.installing.load(Ordering::SeqCst) { return Ok(()); }
     control.cancel.store(true, Ordering::SeqCst);
-    if let Ok(mut server) = control.server.lock() { server.take(); }
+    let control = Arc::clone(&*control);
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Ok(mut server) = control.server.lock() { server.take(); };
+    }).await.map_err(err)
 }
 pub(crate) fn shutdown(app: &AppHandle) {
     let control = app.state::<Arc<OllamaControl>>(); control.cancel.store(true, Ordering::SeqCst);
