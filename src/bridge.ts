@@ -13,6 +13,7 @@ const nativeFlowApi: FlowAPI = {
   browseReferencePng: async () => { const path = await open({ multiple: false, directory: false, filters: [{ name: "PNG", extensions: ["png"] }] }); return typeof path === "string" ? path : null; },
   checkGenerationReference: (path, generatedPath) => invoke<import("./types").ReferenceReport>("check_generation_reference", { path, generatedPath: generatedPath ?? null }),
   listPromptModels: () => invoke<string[]>("list_prompt_models"),
+  cancelPrompt: (requestId) => invoke<void>("cancel_prompt", { requestId }),
   assistPrompt: (request) => invoke<import("./types").PromptAssistantResult>("assist_prompt", { request }),
   copyPromptText: (text) => invoke<void>("copy_prompt_text", { text }),
   openPromptSetup: () => invoke<void>("open_prompt_setup"),

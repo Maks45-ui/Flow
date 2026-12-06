@@ -14,12 +14,13 @@ export function initializePromptAssistant(api: FlowAPI): { open(): void } {
   const dialog = required<HTMLElement>(document, "#prompt-assistant-workspace");
   dialog.innerHTML = `<header class="assistant-header"><div class="assistant-heading"><span class="assistant-brand">Flow AI</span><details class="assistant-parameters"><summary><span id="assistant-model-name" translate="no">Модель</span><span aria-hidden="true">⌄</span></summary><div class="assistant-parameters-panel"><div class="assistant-controls"><label>Локальная ИИ-модель<select id="assistant-model" required translate="no"></select></label><button class="secondary-button" id="assistant-refresh" type="button">Обновить модели</button><label>Семейство изображений<select id="assistant-family"><option value="sd15">SD 1.5</option><option value="sdxl" selected>SDXL</option><option value="illustrious">Illustrious</option></select></label><label>Действие<select id="assistant-action"><option value="chat" selected>Диалог</option><option value="improve">Улучшить промпт</option><option value="translate">Перевести на английский</option><option value="variants">Создать 3 варианта</option></select></label></div><details class="assistant-setup"><summary>Первоначальная настройка</summary><p>Нажмите «Установить Ollama»: Flow скачает программу и модель в выбранную папку. Ручная настройка не нужна.</p><button class="secondary-button" data-assistant-setup type="button">Установить Ollama</button><p>Для ручной установки (необязательно):</p><code translate="no">ollama pull huihui_ai/qwen3-abliterated:1.7b</code><button class="secondary-button" data-assistant-command type="button">Копировать команду</button><p>Чтобы хранить ИИ-модели на другом диске, задайте папку в переменной OLLAMA_MODELS и перезапустите Ollama перед загрузкой.</p><p>Модель помощника хранится в Ollama отдельно от моделей WebUI. Flow не добавляет фильтр текста; ограничения ответов зависят от выбранной модели.</p></details><p class="assistant-local-note">Локально · CPU · Модель выгружается после ответа</p></div></details></div><button class="assistant-new-chat" id="assistant-new-chat" type="button" title="Новый чат" aria-label="Новый чат"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 5H5v14h14v-7M15 4l5 5M10 14l2-5 7-7 5 5-7 7z"/></svg><span>Новый чат</span></button></header>
     <div id="assistant-messages" class="assistant-messages" role="log" aria-label="Диалог с помощником" aria-live="polite"></div>
-    <div class="assistant-composer-area"><form id="assistant-form"><textarea id="assistant-description" rows="1" maxlength="8000" placeholder="Напишите сообщение…" aria-label="Сообщение" required></textarea><div class="assistant-composer-tools"><button class="assistant-tool" id="assistant-options" type="button" aria-label="Модель и параметры" title="Модель и параметры"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 7h16M4 17h16M8 4v6M16 14v6"/></svg></button><span id="assistant-edit-status" class="assistant-edit-status"></span><button id="assistant-generate" type="submit" disabled aria-label="Отправить" title="Отправить"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button></div></form><span id="assistant-status" role="status" aria-live="polite"></span><small class="assistant-chat-hint">Enter — отправить · Shift+Enter — новая строка</small></div>`;
+    <div class="assistant-composer-area"><form id="assistant-form"><textarea id="assistant-description" rows="1" maxlength="8000" placeholder="Напишите сообщение…" aria-label="Сообщение" required></textarea><div class="assistant-composer-tools"><button class="assistant-tool" id="assistant-options" type="button" aria-label="Модель и параметры" title="Модель и параметры"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 7h16M4 17h16M8 4v6M16 14v6"/></svg></button><span id="assistant-edit-status" class="assistant-edit-status"></span><button id="assistant-generate" type="submit" disabled aria-label="Отправить" title="Отправить"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button><button id="assistant-stop" type="button" hidden title="Остановить ответ" aria-label="Остановить ответ"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg></button></div></form><span id="assistant-status" role="status" aria-live="polite"></span><small class="assistant-chat-hint">Enter — отправить · Shift+Enter — новая строка</small></div>`;
   const model = required<HTMLSelectElement>(dialog, "#assistant-model");
   const family = required<HTMLSelectElement>(dialog, "#assistant-family");
   const action = required<HTMLSelectElement>(dialog, "#assistant-action");
   const description = required<HTMLTextAreaElement>(dialog, "#assistant-description");
   const generate = required<HTMLButtonElement>(dialog, "#assistant-generate");
+  const stop = required<HTMLButtonElement>(dialog, "#assistant-stop");
   const refresh = required<HTMLButtonElement>(dialog, "#assistant-refresh");
   const status = required<HTMLElement>(dialog, "#assistant-status");
   const setup = required<HTMLDetailsElement>(dialog, ".assistant-setup");
@@ -30,10 +31,14 @@ export function initializePromptAssistant(api: FlowAPI): { open(): void } {
   let basePrompt: { prompt: string; negative: string } | null = null;
   let baseRevision = 0;
   let busy = false;
+  let stopping = false;
+  let activeRequest: { id: string; stopRequested: boolean } | null = null;
   let installing = false;
   let loading = false;
   let loaded = false;
   const update = (): void => {
+    generate.hidden = busy; stop.hidden = !busy; stop.disabled = stopping;
+    stop.setAttribute("aria-label", translate(stopping ? "Останавливаем ответ…" : "Остановить ответ"));
     generate.disabled = installing || busy || loading || !model.value || !description.value.trim();
     refresh.disabled = installing || busy || loading;
     model.disabled = family.disabled = action.disabled = busy;
@@ -158,22 +163,40 @@ export function initializePromptAssistant(api: FlowAPI): { open(): void } {
   required<HTMLFormElement>(dialog, "#assistant-form").addEventListener("submit", async event => {
     event.preventDefault();
     if (installing || busy || loading || !model.value || !description.value.trim()) return;
-    const request: PromptAssistantRequest = { model: model.value, description: description.value.trim(), action: action.value as PromptAssistantRequest["action"], family: family.value as PromptAssistantRequest["family"], history: context(), ...(basePrompt && (action.value === "chat" || action.value === "improve") ? { basePrompt: { ...basePrompt } } : {}) };
+    const request: PromptAssistantRequest = { requestId: crypto.randomUUID(), model: model.value, description: description.value.trim(), action: action.value as PromptAssistantRequest["action"], family: family.value as PromptAssistantRequest["family"], history: context(), ...(basePrompt && (action.value === "chat" || action.value === "improve") ? { basePrompt: { ...basePrompt } } : {}) };
     messages.querySelector(".assistant-chat-empty")?.remove();
     addMessage("user", request.description);
     description.value = ""; description.style.height = ""; parameters.open = false;
     const pending = addMessage("assistant"); pending.classList.add("assistant-pending");
     pending.setAttribute("aria-label", translate("Готовим ответ…"));
     const dots = document.createElement("span"); dots.textContent = "•••"; dots.setAttribute("aria-hidden", "true"); pending.append(dots);
+    const operation = { id: request.requestId, stopRequested: false }; activeRequest = operation;
+    const cancelled = (): void => {
+      pending.classList.remove("assistant-pending"); pending.setAttribute("aria-label", translate("Генерация промпта остановлена."));
+      dots.remove(); const note = document.createElement("p"); note.textContent = translate("Генерация промпта остановлена."); pending.append(note);
+      status.textContent = note.textContent; if (!description.value) { description.value = request.description; description.dispatchEvent(new Event("input")); }
+    };
     busy = true; update();
     status.textContent = translate("Готовим ответ на CPU… Можно переключиться на другую вкладку.");
     try {
       const output = await api.assistPrompt(request);
-      history.push({ role: "user", content: request.description });
-      pending.remove(); render(output);
-      status.textContent = translate(output.prompt ? "Промпт готов. Его можно отредактировать перед копированием." : "Ответ готов.");
-    } catch (error) { pending.remove(); status.textContent = ""; addMessage("error", message(error)); if (!description.value) description.value = request.description; }
-    finally { busy = false; update(); }
+      if (operation.stopRequested) { cancelled(); } else {
+        history.push({ role: "user", content: request.description });
+        pending.remove(); render(output);
+        status.textContent = translate(output.prompt ? "Промпт готов. Его можно отредактировать перед копированием." : "Ответ готов.");
+      }
+    } catch (error) {
+      if (operation.stopRequested || message(error) === "FLOW_PROMPT_CANCELLED") cancelled();
+      else { pending.remove(); status.textContent = ""; addMessage("error", message(error)); if (!description.value) description.value = request.description; }
+    } finally { activeRequest = null; stopping = false; busy = false; update(); }
+  });
+  stop.addEventListener("click", () => {
+    const operation = activeRequest;
+    if (!operation || stopping) return;
+    operation.stopRequested = true; stopping = true; update(); status.textContent = translate("Останавливаем ответ…");
+    void api.cancelPrompt(operation.id).catch(error => {
+      if (activeRequest === operation) { operation.stopRequested = false; status.textContent = translate("Не удалось остановить ответ: ") + message(error); }
+    }).finally(() => { if (activeRequest === operation) { stopping = operation.stopRequested; update(); } });
   });
   action.addEventListener("change", update);
   refresh.addEventListener("click", () => void load());

@@ -746,4 +746,8 @@ export const english: Readonly<Record<string, string>> = {
 "Возможный embedding по тексту промпта. Без TI hashes зависимость нельзя подтвердить.": "Possible embedding inferred from the prompt. Without TI hashes the dependency cannot be confirmed.",
 "Проверяется список ресурсов активного WebUI. Обновите его после установки файлов; совместимость и содержимое ресурса не подтверждены.": "Checks the active WebUI resource list. Refresh it after installing files; compatibility and file contents are not verified.",
 "При наличии хеша проверяется версия чекпоинта, а не только название.": "When a hash is recorded, the checkpoint version is checked as well as its name.",
+"Остановить ответ": "Stop response",
+"Останавливаем ответ…": "Stopping response…",
+"Генерация промпта остановлена.": "Prompt generation stopped.",
+"Не удалось остановить ответ: ": "Could not stop the response: ",
 };

@@ -63,3 +63,9 @@ body[data-page="prompt-assistant"] .content { overflow: hidden; min-height: 0; f
 @media (prefers-reduced-motion: reduce) { .assistant-workspace *, .assistant-workspace *::before { animation: none !important; transition: none !important; } }
 
 .assistant-edit-status { margin-right: auto; padding-left: 8px; font-size: 11px; color: var(--muted); }
+
+#assistant-stop { display: grid; place-items: center; width: 34px; height: 34px; border: 1px solid var(--border-subtle); border-radius: 50%; background: var(--text); color: var(--panel); cursor: pointer; }
+#assistant-stop:hover:not(:disabled) { opacity: .8; }
+#assistant-stop:disabled { opacity: .5; cursor: wait; }
+
+#assistant-stop[hidden], #assistant-generate[hidden] { display: none; }
