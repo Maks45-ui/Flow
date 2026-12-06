@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::{sync::{Arc, atomic::{AtomicBool, Ordering}}, time::Duration};
+use std::{collections::VecDeque, future::Future, sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}}, time::Duration};
 use tauri::{AppHandle, State};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_opener::OpenerExt;
@@ -8,7 +8,52 @@ use tauri_plugin_opener::OpenerExt;
 
 
 #[derive(Default)]
-pub(crate) struct PromptControl { running: AtomicBool }
+pub(crate) struct PromptControl { running: AtomicBool, cancellation: Mutex<Cancellation> }
+#[derive(Default)]
+struct Cancellation { active: Option<(String, tokio::sync::watch::Sender<bool>)>, early: VecDeque<String> }
+const CANCELLED: &str = "FLOW_PROMPT_CANCELLED";
+struct CancellationGuard { control: Arc<PromptControl>, id: String }
+impl Drop for CancellationGuard {
+    fn drop(&mut self) {
+        if let Ok(mut state) = self.control.cancellation.lock() {
+            if state.active.as_ref().is_some_and(|(id,_)|id==&self.id) { state.active=None; }
+        }
+    }
+}
+impl PromptControl {
+    fn subscribe(self: &Arc<Self>, id: &str) -> Result<(CancellationGuard,tokio::sync::watch::Receiver<bool>),String> {
+        let mut state=self.cancellation.lock().map_err(|e|e.to_string())?;
+        let cancelled=state.early.iter().position(|pending|pending==id).map(|i|state.early.remove(i)).is_some();
+        let (tx,rx)=tokio::sync::watch::channel(cancelled);
+        state.active=Some((id.into(),tx));
+        Ok((CancellationGuard {control:Arc::clone(self),id:id.into()},rx))
+    }
+    fn cancel(&self,id:&str) -> Result<(),String> {
+        let mut state=self.cancellation.lock().map_err(|e|e.to_string())?;
+        if let Some((active,signal))=&state.active {
+            if active==id { let _=signal.send(true);return Ok(()); }
+        }
+        // IPC cancellation can arrive before assist_prompt starts. IDs isolate late requests too.
+        if !state.early.iter().any(|pending|pending==id) {
+            if state.early.len()>=32 {state.early.pop_front();} state.early.push_back(id.into());
+        }
+        Ok(())
+    }
+}
+async fn cancellable<T>(mut signal:tokio::sync::watch::Receiver<bool>, operation:impl Future<Output=Result<T,String>>) -> Result<T,String> {
+    if *signal.borrow() {return Err(CANCELLED.into());}
+    tokio::select! {
+        biased;
+        _=async { loop { let cancelled=*signal.borrow(); if cancelled {break;} if signal.changed().await.is_err() {break;} } } => Err(CANCELLED.into()),
+        result=operation => result,
+    }
+}
+fn valid_id(id:&str) -> bool { (8..=80).contains(&id.len()) && id.bytes().all(|c|c.is_ascii_alphanumeric()||matches!(c,b'-'|b'_')) }
+#[tauri::command]
+pub(crate) fn cancel_prompt(request_id:String,control:State<'_,Arc<PromptControl>>) -> Result<(),String> {
+    if !valid_id(&request_id) {return Err("Некорректный идентификатор запроса.".into());}
+    control.cancel(&request_id)
+}
 pub(crate) struct RunningGuard(Arc<PromptControl>);
 impl Drop for RunningGuard {
     fn drop(&mut self) { self.0.running.store(false, Ordering::SeqCst); }
@@ -22,6 +67,7 @@ pub(crate) fn lock_prompt(control: Arc<PromptControl>) -> Result<RunningGuard, S
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct PromptRequest {
+    request_id: String,
     model: String,
     description: String,
     action: String,
@@ -103,6 +149,7 @@ pub(crate) async fn list_prompt_models(app: AppHandle) -> Result<Vec<String>, St
 }
 
 fn validate_request(request: &PromptRequest) -> Result<(), String> {
+    if !valid_id(&request.request_id) { return Err("Некорректный идентификатор запроса.".into()); }
     if request.model.is_empty() || request.model.len() > 200 { return Err("Выберите локальную модель из списка.".into()); }
     if request.description.trim().is_empty() || request.description.chars().count() > 8000 {
         return Err("Введите описание длиной от 1 до 8000 символов.".into());
@@ -236,6 +283,11 @@ fn parse_result(text: &str) -> Result<PromptResult, String> {
 pub(crate) async fn assist_prompt(app: AppHandle, request: PromptRequest, control: State<'_, Arc<PromptControl>>) -> Result<PromptResult, String> {
     validate_request(&request)?;
     let _guard = lock_prompt(Arc::clone(&*control))?;
+    let (_cancellation, signal)=control.subscribe(&request.request_id)?;
+    cancellable(signal, execute_prompt(app,request)).await
+}
+
+async fn execute_prompt(app:AppHandle,request:PromptRequest) -> Result<PromptResult,String> {
     if !list_prompt_models(app.clone()).await?.contains(&request.model) { return Err("Выберите установленную локальную GGUF-модель из списка.".into()); }
     let endpoint = crate::ollama::ready_endpoint(app).await?;
     let client = client(240)?;
@@ -270,9 +322,56 @@ pub(crate) fn open_prompt_setup(app: AppHandle) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn cancellation_can_arrive_before_request_and_does_not_leak_to_next_request() {
+        let control=Arc::new(PromptControl::default());
+        control.cancel("early-request").unwrap();
+        let (guard,signal)=control.subscribe("early-request").unwrap();
+        assert_eq!(cancellable(signal,std::future::pending::<Result<(),String>>()).await.unwrap_err(),CANCELLED);
+        drop(guard);
+        let (guard,signal)=control.subscribe("next-request").unwrap();
+        control.cancel("early-request").unwrap();
+        assert!(!*signal.borrow());
+        assert!(cancellable(signal,async {Ok::<_,String>(42)}).await.is_ok());
+        drop(guard);
+        assert!(control.cancellation.lock().unwrap().active.is_none());
+        for i in 0..100 {control.cancel(&format!("old-request-{i}")).unwrap();}
+        assert_eq!(control.cancellation.lock().unwrap().early.len(),32);
+    }
+    #[tokio::test]
+    async fn cancelling_closes_the_pending_http_response_and_releases_prompt_guard() {
+        use std::io::{Read,Write};
+        let listener=std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url=format!("http://{}",listener.local_addr().unwrap());
+        let (started,ready)=tokio::sync::oneshot::channel();
+        let server=std::thread::spawn(move || {
+            let (mut stream,_)=listener.accept().unwrap();
+            stream.set_read_timeout(Some(Duration::from_secs(4))).unwrap();
+            let mut bytes=[0u8;4096];stream.read(&mut bytes).unwrap();
+            stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\nx").unwrap();stream.flush().unwrap();
+            let _=started.send(());
+            loop {match stream.read(&mut bytes) {Ok(0)=>return true,Ok(_)=>continue,Err(error)=>return matches!(error.kind(),std::io::ErrorKind::ConnectionReset|std::io::ErrorKind::ConnectionAborted)}}
+        });
+        let control=Arc::new(PromptControl::default());
+        let run=lock_prompt(Arc::clone(&control)).unwrap();
+        let (guard,signal)=control.subscribe("http-request").unwrap();
+        let http=client(10).unwrap();
+        let task=tokio::spawn(async move {
+            let result=cancellable(signal,async {
+                http.get(url).send().await.map_err(|e|e.to_string())?.bytes().await.map_err(|e|e.to_string())?;
+                Ok::<_,String>(())
+            }).await;
+            drop(guard);drop(run);result
+        });
+        tokio::time::timeout(Duration::from_secs(3),ready).await.unwrap().unwrap();
+        control.cancel("http-request").unwrap();
+        assert_eq!(tokio::time::timeout(Duration::from_secs(2),task).await.unwrap().unwrap().unwrap_err(),CANCELLED);
+        assert!(server.join().unwrap());
+        assert!(lock_prompt(Arc::clone(&control)).is_ok());
+    }
     #[test]
     fn requests_remain_cpu_only_and_release_memory() {
-        let request = PromptRequest { model:"local:small".into(),description:"Лес".into(),action:"variants".into(),family:"sdxl".into(),history:Vec::new(),base_prompt:None };
+        let request = PromptRequest { request_id:"test-request".into(), model:"local:small".into(),description:"Лес".into(),action:"variants".into(),family:"sdxl".into(),history:Vec::new(),base_prompt:None };
         assert!(validate_request(&request).is_ok());
         let body = generation_body(&request);
         assert_eq!(body["options"]["num_gpu"],0);
@@ -288,13 +387,14 @@ mod tests {
         for model in [json!({"name":"remote:cloud","size":100,"details":{"format":"gguf"}}),json!({"name":"remote","size":100,"details":{"format":"gguf"},"remote_host":"https://ollama.com"}),json!({"name":"alias","size":0,"details":{"format":"gguf"}})] {
             assert!(local_model(&model).is_none());
         }
-        let request = PromptRequest {model:"local".into(),description:" ".into(),action:"improve".into(),family:"sdxl".into(),history:Vec::new(),base_prompt:None};
+        let request = PromptRequest {request_id:"test-request".into(),model:"local".into(),description:" ".into(),action:"improve".into(),family:"sdxl".into(),history:Vec::new(),base_prompt:None};
         assert!(validate_request(&request).is_err());
     }
 
     #[test]
     fn chat_keeps_context_and_accepts_discussion_without_a_prompt() {
         let mut request = PromptRequest {
+            request_id:"test-request".into(),
             model:"local:small".into(), description:"Сделай ночью".into(), action:"chat".into(), family:"sdxl".into(),
             base_prompt: None, history: vec![PromptTurn {role:PromptRole::User,content:"Лес в тумане".into()}, PromptTurn {role:PromptRole::Assistant,content:"misty forest".into()}],
         };
@@ -347,7 +447,7 @@ mod tests {
     }
     #[test]
     fn editing_passes_the_complete_base_separately_from_truncated_history() {
-        let request = PromptRequest { model:"local:small".into(), description:"Поменяй положение камеры: снизу".into(), action:"chat".into(), family:"sdxl".into(), history:Vec::new(), base_prompt:Some(original_prompt()) };
+        let request = PromptRequest { request_id:"test-request".into(), model:"local:small".into(), description:"Поменяй положение камеры: снизу".into(), action:"chat".into(), family:"sdxl".into(), history:Vec::new(), base_prompt:Some(original_prompt()) };
         assert!(validate_request(&request).is_ok());
         let body = generation_body(&request);
         let input: Value = serde_json::from_str(body["prompt"].as_str().unwrap()).unwrap();

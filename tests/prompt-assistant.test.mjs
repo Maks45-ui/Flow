@@ -46,7 +46,8 @@ test('assistant is below model management and copies editable results safely',as
   root.querySelector('#assistant-action').value = 'variants';
   root.querySelector('#assistant-family').value = 'illustrious';
   await submit('Лес в тумане');
-  assert.deepEqual(requests,[{model:'local:small',description:'Лес в тумане',action:'variants',family:'illustrious',history:[]}]);
+  assert.match(requests[0].requestId,/^[a-f0-9-]{36}$/);
+  assert.deepEqual(requests,[{requestId:requests[0].requestId,model:'local:small',description:'Лес в тумане',action:'variants',family:'illustrious',history:[]}]);
   assert.equal(root.querySelector('.assistant-positive').value,'<b>forest</b>');
   assert.equal(root.querySelector('b'),null);
   assert.equal(root.querySelectorAll('.assistant-variant').length,3);
@@ -241,5 +242,50 @@ test('old answers cannot silently replace the current base; selecting them expli
   root.querySelector('[data-assistant-base]').click();
   await submit('Камера снизу');
   assert.equal(calls[3].basePrompt.prompt,'Alice, ink style, front view');
+  await window.happyDOM.close();
+});
+
+test('stopping cancels the active request, keeps the draft and base, and excludes cancelled turns from context',async()=>{
+  let reject; const calls=[],cancelled=[];
+  const {window,root,submit}=await setup({
+    assistPrompt:request=>{calls.push(request);return calls.length===2?new Promise((_,no)=>{reject=no;}):Promise.resolve({reply:'Done',prompt:'Alice, watercolor, front view',negative:'blur',variants:[]});},
+    cancelPrompt:async id=>{cancelled.push(id);reject('FLOW_PROMPT_CANCELLED');}
+  });
+  assert.equal(root.querySelector('#assistant-stop').hidden,true);
+  await submit('Create Alice');await submit('Change the camera');
+  const input=root.querySelector('#assistant-description');input.value='My next draft';
+  assert.equal(root.querySelector('#assistant-stop').hidden,false);
+  root.querySelector('#assistant-stop').click();root.querySelector('#assistant-stop').click();await flush();
+  assert.deepEqual(cancelled,[calls[1].requestId]);
+  assert.equal(input.value,'My next draft');
+  assert.equal(root.querySelector('.assistant-pending'),null);
+  assert.equal(root.querySelector('.assistant-message-error'),null);
+  assert.equal(root.querySelector('#assistant-stop').hidden,true);
+  assert.equal(root.querySelector('#assistant-generate').hidden,false);
+  await submit('New camera request');
+  assert.equal(calls[2].basePrompt.prompt,'Alice, watercolor, front view');
+  assert.equal(calls[2].history.length,2);
+  assert.notEqual(calls[2].requestId,calls[1].requestId);
+  await window.happyDOM.close();
+});
+test('a late successful answer after Stop never becomes the base prompt',async()=>{
+  let finish;
+  const {window,root,submit}=await setup({assistPrompt:()=>new Promise(resolve=>{finish=resolve;}),cancelPrompt:async()=>{}});
+  await submit('forest');root.querySelector('#assistant-stop').click();await flush();
+  assert.equal(root.querySelector('#assistant-stop').disabled,true);
+  finish({reply:'Late answer',prompt:'must not appear',negative:'',variants:[]});await flush();
+  assert.equal(root.querySelector('.assistant-positive'),null);
+  assert.equal(root.querySelector('#assistant-description').value,'forest');
+  assert.equal(root.querySelector('#assistant-new-chat').disabled,false);
+  await window.happyDOM.close();
+});
+test('failed cancellation leaves Stop available for a retry',async()=>{
+  let reject,cancels=0;
+  const {window,root,submit}=await setup({assistPrompt:()=>new Promise((_,no)=>{reject=no;}),cancelPrompt:async()=>{if(++cancels===1)throw new Error('IPC unavailable');reject('FLOW_PROMPT_CANCELLED');}});
+  await submit('forest');root.querySelector('#assistant-stop').click();await flush();
+  assert.match(root.querySelector('#assistant-status').textContent,/IPC unavailable/);
+  assert.equal(root.querySelector('#assistant-stop').disabled,false);
+  root.querySelector('#assistant-stop').click();await flush();
+  assert.equal(cancels,2);assert.equal(root.querySelector('#assistant-stop').hidden,true);
   await window.happyDOM.close();
 });

@@ -622,6 +622,7 @@ pub fn run() {
             reference_check::check_generation_reference,
             prompt_assistant::list_prompt_models,
             prompt_assistant::assist_prompt,
+            prompt_assistant::cancel_prompt,
             prompt_assistant::copy_prompt_text,
             prompt_assistant::open_prompt_setup,
             gpu_diagnostics::get_gpu_diagnostics,
