@@ -21,7 +21,11 @@ async function setup(overrides = {}) {
     .replace('from "./i18n"',`from "${new URL('../src/i18n.ts',import.meta.url).href}"`);
   const ollamaCompiled = ts.transpileModule(ollamaSource,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;
   const ollamaUrl = `data:text/javascript;base64,${Buffer.from(ollamaCompiled).toString('base64')}#${Math.random()}`;
+  const sourceEditorText = readFileSync(new URL('../src/prompt-source.ts',import.meta.url),'utf8').replace('from "./i18n"',`from "${new URL('../src/i18n.ts',import.meta.url).href}"`);
+  const sourceEditorCode = ts.transpileModule(sourceEditorText,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;
+  const sourceEditorUrl = `data:text/javascript;base64,${Buffer.from(sourceEditorCode).toString('base64')}#${Math.random()}`;
   const source = readFileSync(new URL('../src/prompt-assistant.ts',import.meta.url),'utf8')
+    .replace('from "./prompt-source"','from "'+sourceEditorUrl+'"')
     .replace('from "./ollama-setup"',`from "${ollamaUrl}"`)
     .replace('import "./prompt-assistant.css";','')
     .replace('from "./i18n"',`from "${new URL('../src/i18n.ts',import.meta.url).href}"`);
@@ -287,5 +291,39 @@ test('failed cancellation leaves Stop available for a retry',async()=>{
   assert.equal(root.querySelector('#assistant-stop').disabled,false);
   root.querySelector('#assistant-stop').click();await flush();
   assert.equal(cancels,2);assert.equal(root.querySelector('#assistant-stop').hidden,true);
+  await window.happyDOM.close();
+});
+
+test('a pasted original is saved byte-for-byte without an AI rewrite, and can be restored after edits',async()=>{
+  const {window,root,requests,copied,submit}=await setup();
+  const original='(by dagasi:1.2), yupa, kiyosan, male cat, white fur, masterpiece, standing, forest, <lora:test:0.8>';
+  await submit(original+'\nNegative prompt: blur, low quality\nSteps: 40, Seed: 1');
+  assert.equal(requests.length,0);
+  const source=document.querySelector('.assistant-source-dialog');assert.equal(source.open,true);
+  assert.equal(source.querySelector('[data-source-positive]').value,original);
+  assert.equal(source.querySelector('[data-source-negative]').value,'blur, low quality');
+  source.querySelector('[data-source-use]').click();
+  assert.equal(root.querySelector('#assistant-description').value,'');
+  await submit('Поменяй только позу и фон');
+  assert.equal(requests[0].basePrompt.prompt,original);
+  assert.equal(requests[0].basePrompt.negative,'blur, low quality');
+  assert.equal(requests[0].basePrompt.lockStyle,true);
+  root.querySelector('#assistant-source').click();
+  source.querySelector('[data-source-copy]').click();await flush();assert.deepEqual(copied,[original]);
+  source.querySelector('[data-source-restore]').click();
+  await submit('Поменяй позу');assert.equal(requests[1].basePrompt.prompt,original);
+  assert.equal(requests[1].basePrompt.lockStyle,true);
+  await window.happyDOM.close();
+});
+
+test('pose/background requests keep the source even when another action is selected',async()=>{
+  const {window,root,requests,submit}=await setup();
+  root.querySelector('#assistant-source').click();
+  document.querySelector('[data-source-positive]').value='by dagasi, kiyosan, watercolor, standing, forest';
+  document.querySelector('[data-source-use]').click();
+  root.querySelector('#assistant-action').value='variants';
+  await submit('Поменяй только позу и фон');
+  assert.equal(requests[0].basePrompt.prompt,'by dagasi, kiyosan, watercolor, standing, forest');
+  assert.equal(requests[0].action,'variants');
   await window.happyDOM.close();
 });

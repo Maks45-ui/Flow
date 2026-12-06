@@ -750,4 +750,13 @@ export const english: Readonly<Record<string, string>> = {
 "Останавливаем ответ…": "Stopping response…",
 "Генерация промпта остановлена.": "Prompt generation stopped.",
 "Не удалось остановить ответ: ": "Could not stop the response: ",
+"Исходник": "Source",
+"Исходный промпт": "Original prompt",
+"Вставьте исходник целиком, включая авторов, стиль и LoRA. Инструкцию, что изменить, отправьте отдельным сообщением после сохранения.": "Paste the complete original prompt, including artists, style and LoRAs. Send the requested change as a separate message after saving.",
+"Копировать исходник": "Copy original",
+"Восстановить исходник": "Restore original",
+"Сохранить без переписывания": "Save without rewriting",
+"Исходник сохранён без изменений. Теперь опишите только правку позы или фона.": "Original saved unchanged. Now describe only the pose or background change.",
+"Модель не вернула точечную правку. Исходник сохранён.": "The model did not return a precise edit. Your original is unchanged.",
+"Правка затронула защищённые теги. Исходник сохранён: разрешено менять только фрагменты позы и фона.": "The edit touched protected tags. Your original is unchanged: only pose and background fragments may change.",
 };

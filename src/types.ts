@@ -270,7 +270,7 @@ declare global {
 
 
 export interface PromptChatTurn { role: "user" | "assistant"; content: string; }
-export interface PromptBase { prompt: string; negative: string; }
+export interface PromptBase { prompt: string; negative: string; lockStyle?: boolean; }
 export interface PromptAssistantRequest { requestId: string; basePrompt?: PromptBase; history?: PromptChatTurn[]; model: string; description: string; action: "chat" | "improve" | "translate" | "variants"; family: "sd15" | "sdxl" | "illustrious"; }
 export interface PromptAssistantResult { reply?: string; prompt: string; negative: string; variants: string[]; }
 

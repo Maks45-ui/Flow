@@ -1,6 +1,7 @@
-import type { FlowAPI, PromptAssistantResult, PromptAssistantRequest, PromptChatTurn } from "./types";
+import type { FlowAPI, PromptAssistantResult, PromptAssistantRequest, PromptChatTurn, PromptBase } from "./types";
 import { translate } from "./i18n";
 import "./prompt-assistant.css";
+import { initializePromptSource } from "./prompt-source";
 import { initializeOllamaSetup } from "./ollama-setup";
 
 function required<T extends HTMLElement>(root: ParentNode, selector: string): T {
@@ -28,7 +29,7 @@ export function initializePromptAssistant(api: FlowAPI): { open(): void } {
   const clear = required<HTMLButtonElement>(dialog, "#assistant-new-chat");
   const parameters = required<HTMLDetailsElement>(dialog, ".assistant-parameters");
   let history: PromptChatTurn[] = [];
-  let basePrompt: { prompt: string; negative: string } | null = null;
+  let basePrompt: PromptBase | null = null;
   let baseRevision = 0;
   let busy = false;
   let stopping = false;
@@ -43,9 +44,10 @@ export function initializePromptAssistant(api: FlowAPI): { open(): void } {
     refresh.disabled = installing || busy || loading;
     model.disabled = family.disabled = action.disabled = busy;
     clear.disabled = busy;
+    required<HTMLButtonElement>(dialog, "#assistant-source").disabled = busy;
     dialog.querySelectorAll<HTMLTextAreaElement>(".assistant-output textarea").forEach(field => { field.disabled = busy; });
     dialog.querySelectorAll<HTMLButtonElement>("[data-assistant-base]").forEach(button => { button.disabled = busy; });
-    required<HTMLElement>(dialog, "#assistant-edit-status").textContent = basePrompt && (action.value === "chat" || action.value === "improve") ? translate("Бережная правка") : "";
+    required<HTMLElement>(dialog, "#assistant-edit-status").textContent = basePrompt && (basePrompt.lockStyle || action.value === "chat" || action.value === "improve") ? translate("Бережная правка") : "";
     required<HTMLButtonElement>(dialog, "#assistant-install").disabled = busy;
     required<HTMLElement>(dialog, "#assistant-model-name").textContent = model.value || translate("Выберите модель");
     dialog.setAttribute("aria-busy", String(busy));
@@ -86,7 +88,7 @@ export function initializePromptAssistant(api: FlowAPI): { open(): void } {
     return bubble;
   };
   const reset = (): void => {
-    history = []; basePrompt = null; baseRevision++; messages.replaceChildren(); description.value = "";
+    sourceEditor.reset(); history = []; basePrompt = null; baseRevision++; messages.replaceChildren(); description.value = "";
     const empty = document.createElement("div"); empty.className = "assistant-chat-empty";
     const heading = document.createElement("h2"); heading.textContent = translate("С чего начнём?");
     const intro = document.createElement("p"); intro.textContent = translate("Помогу превратить вашу идею в хороший промпт.");
@@ -116,7 +118,7 @@ export function initializePromptAssistant(api: FlowAPI): { open(): void } {
     const negative = document.createElement("textarea"); negative.className = "assistant-negative";
     positive.value = output.prompt; negative.value = output.negative;
     let revision = output.prompt ? ++baseRevision : 0;
-    const sync = (): void => { if (revision && revision === baseRevision) basePrompt = { prompt: positive.value, negative: negative.value }; turn.content = [output.reply ?? "", "Prompt: " + positive.value, "Negative prompt: " + negative.value, ...output.variants].join("\n"); };
+    const sync = (): void => { if (revision && revision === baseRevision) basePrompt = { ...(basePrompt?.lockStyle ? {lockStyle:true} : {}), prompt: positive.value, negative: negative.value }; turn.content = [output.reply ?? "", "Prompt: " + positive.value, "Negative prompt: " + negative.value, ...output.variants].join("\n"); };
     sync();
     if (output.prompt) {
       const fields = document.createElement("div"); fields.className = "assistant-output";
@@ -142,7 +144,7 @@ export function initializePromptAssistant(api: FlowAPI): { open(): void } {
           use.textContent = translate("Взять за основу");
           use.addEventListener("click", () => {
             if (busy || !positive.value.trim()) return;
-            revision = ++baseRevision; basePrompt = { prompt: positive.value, negative: negative.value };
+            revision = ++baseRevision; basePrompt = { ...(basePrompt?.lockStyle ? {lockStyle:true} : {}), prompt: positive.value, negative: negative.value };
             action.value = "chat"; status.textContent = translate("Промпт выбран основой. Опишите только нужное изменение."); update(); description.focus();
           });
           actions.append(use);
@@ -163,7 +165,8 @@ export function initializePromptAssistant(api: FlowAPI): { open(): void } {
   required<HTMLFormElement>(dialog, "#assistant-form").addEventListener("submit", async event => {
     event.preventDefault();
     if (installing || busy || loading || !model.value || !description.value.trim()) return;
-    const request: PromptAssistantRequest = { requestId: crypto.randomUUID(), model: model.value, description: description.value.trim(), action: action.value as PromptAssistantRequest["action"], family: family.value as PromptAssistantRequest["family"], history: context(), ...(basePrompt && (action.value === "chat" || action.value === "improve") ? { basePrompt: { ...basePrompt } } : {}) };
+    if (sourceEditor.capture(description.value)) return;
+    const request: PromptAssistantRequest = { requestId: crypto.randomUUID(), model: model.value, description: description.value.trim(), action: action.value as PromptAssistantRequest["action"], family: family.value as PromptAssistantRequest["family"], history: context(), ...(basePrompt ? { basePrompt: { ...basePrompt } } : {}) };
     messages.querySelector(".assistant-chat-empty")?.remove();
     addMessage("user", request.description);
     description.value = ""; description.style.height = ""; parameters.open = false;
@@ -215,6 +218,12 @@ export function initializePromptAssistant(api: FlowAPI): { open(): void } {
     if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
       event.preventDefault(); required<HTMLFormElement>(dialog,"#assistant-form").requestSubmit();
     }
+  });
+  const sourceEditor = initializePromptSource(dialog, api, () => basePrompt, (base, captured) => {
+    baseRevision++; basePrompt = {...base}; history = []; action.value = "chat";
+    if (captured) { description.value = ""; description.dispatchEvent(new Event("input")); }
+    status.textContent = translate("Исходник сохранён без изменений. Теперь опишите только правку позы или фона.");
+    update(); description.focus();
   });
   initializeOllamaSetup(dialog, api, value => { installing = value; update(); }, async () => { loaded = false; await load(); });
   reset();

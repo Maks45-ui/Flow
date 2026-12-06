@@ -79,7 +79,8 @@ pub(crate) struct PromptRequest {
 }
 
 #[derive(Clone, Deserialize, Serialize)]
-pub(crate) struct PromptBase { prompt: String, negative: String }
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PromptBase { prompt: String, negative: String, #[serde(default)] lock_style: bool }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -171,7 +172,7 @@ fn validate_request(request: &PromptRequest) -> Result<(), String> {
 }
 
 fn generation_body(request: &PromptRequest) -> Value {
-    if matches!(request.action.as_str(), "chat" | "improve") {
+    if request.base_prompt.as_ref().is_some_and(|base|base.lock_style) || scene_request(&request.description) || matches!(request.action.as_str(), "chat" | "improve") {
         if let Some(base) = &request.base_prompt { return edit_body(request, base); }
     }
     let family = match request.family.as_str() {
@@ -213,18 +214,55 @@ const CAMERA_PHRASES: &[&str] = &[
 fn camera_fragment(text: &str) -> bool {
     text.trim().is_empty() || text.split(',').all(|part| CAMERA_PHRASES.contains(&part.trim().to_lowercase().as_str()))
 }
+fn scene_request(text: &str) -> bool {
+    let text=text.to_lowercase();
+    ["позу","позы","поза","позе","фон","pose","background"].iter().any(|word|text.contains(word))
+}
+fn scene_edit(request:&PromptRequest) -> bool {
+    scene_request(&request.description) || (request.base_prompt.as_ref().is_some_and(|base|base.lock_style) && !camera_request(&request.description))
+}
+fn scene_fragment(text:&str) -> bool {
+    // Only pose/location tags are editable; bare artist names, subject/style tags stay locked.
+    let normalized=text.trim().trim_start_matches('(').trim_end_matches(')').replace('_'," ").to_lowercase();
+    let normalized=normalized.rsplit_once(':').filter(|(_,weight)|weight.parse::<f32>().is_ok()).map(|(tag,_)|tag).unwrap_or(&normalized);
+    !normalized.trim().is_empty() && normalized.split(',').all(|tag| {
+        let tag=tag.trim();
+        let allowed=["night","day","sunset","evening","sitting","standing","lying","kneeling","crouching","squatting","walking","running","leaning","reclining","arms raised","arms up","hands on hips","hands behind head","legs crossed","crossed legs","arms crossed","looking back","indoors","outdoors","interior","exterior","forest","woodland","woods","garden","park","city","street","room","bedroom","living room","castle","coffin","chair","sofa","bench","beach","mountains","mountain","window","wall","background","in a ","in the ","on a ","on the ","at a ","at the ","beside ","near a ","near the "];
+        let matches=allowed.iter().any(|word| tag==*word || tag.strip_prefix(word).is_some_and(|tail|word.ends_with(' ')||tail.starts_with(' ')||tail.starts_with('-')));
+        let forbidden=["style","artist","by dagasi","quality","masterpiece","resolution","8k","4k","photoreal","watercolor","anime","painting","illustration","<","male","female","hair","fur","eyes","horn"];
+        let has_forbidden=forbidden.iter().any(|word| {
+            if word.contains(' ') || *word=="<" {tag.contains(word)}
+            else {tag.split(|c:char|!c.is_alphanumeric()).any(|token|token==*word || (*word=="photoreal"&&token.starts_with(word)))}
+        });
+        let artist_credit=tag.contains(" by ") && ![" by the window"," by a window"," by the wall"," by a wall"].iter().any(|spatial|tag.contains(spatial));
+        matches && !has_forbidden && !artist_credit
+    })
+}
+fn editable_scene_tags(prompt:&str) -> Vec<String> {
+    let mut depth=0i32;let mut start=0;let mut fragments=Vec::new();
+    for (index,c) in prompt.char_indices() {
+        match c {'('| '[' | '<'=>depth+=1, ')'|']'|'>'=>depth-=1, ',' if depth==0=>{fragments.push(prompt[start..index].trim().to_owned());start=index+1;},_=>{}}
+    }
+    fragments.push(prompt[start..].trim().to_owned());
+    fragments.into_iter().filter(|tag|scene_fragment(tag)).collect()
+}
 fn edit_body(request: &PromptRequest, base: &PromptBase) -> Value {
     let camera = camera_request(&request.description);
-    json!({
+    let mut body = json!({
         "model":request.model,
-        "prompt":json!({"base_prompt":base.prompt,"latest_user_message":request.description.trim(),"conversation": &request.history[request.history.len().saturating_sub(2)..]}).to_string(),
+        "prompt":json!({"base_prompt":base.prompt,"latest_user_message":request.description.trim(),"conversation": &request.history[request.history.len().saturating_sub(2)..],"editable_pose_background_tags":if scene_edit(request) {editable_scene_tags(&base.prompt)} else {Vec::new()}}).to_string(),
         "system":format!("You edit an existing image prompt with minimal exact-text patches. NEVER rewrite or return the whole prompt. Preserve character/name, species, appearance, clothes, style/artist/quality tags, LoRAs, weights, lighting and background byte-for-byte unless the user explicitly requests that specific detail. Only change what the latest message asks. Copy a short UNIQUE exact substring into find, and only its replacement into replace. Unmentioned text is retained by the application. Return at most 4 replacements, at most 25% of original text changed, no general improvements, no normalization, no translation, no extra quality/style tags. Use append only when the requested detail is missing. Do not change negative prompt. For a question, an ambiguous request or a completely new prompt request, return empty replacements and append, explain or ask a clarification in reply using the user's language; a new prompt needs a new chat. Return JSON {{reply,replacements:[{{find,replace}}],append}} only. {}", if camera { format!("This is a CAMERA-ONLY edit. Both find/replace and comma-separated append must use only these exact English phrases: {}. Do not include neighboring identity/style tags in find. If the new angle is unspecified, ask which angle; do not invent it.", CAMERA_PHRASES.join(", ")) } else { String::new() }),
         "format":{"type":"object","properties":{
             "reply":{"type":"string"},"replacements":{"type":"array","maxItems":4,"items":{"type":"object","properties":{"find":{"type":"string","minLength":1},"replace":{"type":"string"}},"required":["find","replace"],"additionalProperties":false}},"append":{"type":"string"}
         },"required":["reply","replacements","append"],"additionalProperties":false},
         "stream":false,"think":false,"keep_alive":0,
         "options":{"num_gpu":0,"num_ctx":8192,"num_predict":1024,"temperature":0.1}
-    })
+    });
+    if scene_edit(request) {
+        let instructions=body["system"].as_str().unwrap_or_default().to_owned();
+        body["system"]=Value::String(instructions + " POSE/BACKGROUND EDIT: replace only whole exact entries from editable_pose_background_tags. Never include surrounding tags or commas in find. Each replace or append must contain only the requested pose/location, with no artists, style, quality, character appearance, or negative prompt text. If the needed fragment is not editable, return no changes and explain. Preserve every other fragment exactly.");
+    }
+    body
 }
 
 /// Reconstruct from the original, so omitted tags and negative prompts cannot disappear.
@@ -270,6 +308,17 @@ fn apply_edits(base: &PromptBase, text: &str, camera_only: bool) -> Result<Promp
     Ok(PromptResult { reply:edits.reply, prompt, negative:base.negative.clone(), variants:Vec::new() })
 }
 
+fn apply_scene_edits(base:&PromptBase,text:&str) -> Result<PromptResult,String> {
+    let edits:PromptEdits=serde_json::from_str(text).map_err(|_|"Модель не вернула точечную правку. Исходник сохранён.")?;
+    let allowed=editable_scene_tags(&base.prompt);
+    // No adjacent comma, author, appearance or style fragment can be removed with a replacement.
+    if edits.replacements.iter().any(|r|!allowed.contains(&r.find)||!scene_fragment(&r.replace))
+        || (!edits.append.trim().is_empty()&&!scene_fragment(&edits.append)) {
+        return Err("Правка затронула защищённые теги. Исходник сохранён: разрешено менять только фрагменты позы и фона.".into());
+    }
+    apply_edits(base,text,false)
+}
+
 fn parse_result(text: &str) -> Result<PromptResult, String> {
     let result: PromptResult = serde_json::from_str(text).map_err(|_| "Модель не вернула JSON с промптом. Попробуйте другую локальную модель.")?;
     if (result.prompt.trim().is_empty() && result.reply.trim().is_empty()) || result.reply.len() > 16000 || result.prompt.len() > 16000 || result.negative.len() > 8000
@@ -299,10 +348,11 @@ async fn execute_prompt(app:AppHandle,request:PromptRequest) -> Result<PromptRes
     let response = response_json(client.post(format!("{endpoint}/api/generate")).json(&generation_body(&request)).send().await.map_err(connection_error)?).await?;
     let text = response["response"].as_str().ok_or("Ollama не вернул текст ответа.")?;
     let result = match (&request.base_prompt, request.action.as_str()) {
-        (Some(base), "chat" | "improve") => apply_edits(base, text, camera_request(&request.description))?,
+        (Some(base), _) if scene_edit(&request) => apply_scene_edits(base,text)?,
+        (Some(base), _) if base.lock_style || matches!(request.action.as_str(), "chat" | "improve") => apply_edits(base, text, camera_request(&request.description))?,
         _ => parse_result(text)?,
     };
-    if request.action == "variants" && (result.variants.len() != 3 || result.variants.iter().any(|variant| variant.trim().is_empty())) {
+    if request.action == "variants" && !(request.base_prompt.as_ref().is_some_and(|base|base.lock_style) || (request.base_prompt.is_some() && scene_request(&request.description))) && (result.variants.len() != 3 || result.variants.iter().any(|variant| variant.trim().is_empty())) {
         return Err("Модель не подготовила три варианта. Повторите запрос или выберите другую модель.".into());
     }
     Ok(result)
@@ -322,6 +372,30 @@ pub(crate) fn open_prompt_setup(app: AppHandle) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pose_background_changes_preserve_bare_artists_style_character_and_negative() {
+        let base=PromptBase { lock_style:false, prompt:"(by dagasi:1.2), yupa, kiyosan, male cat, white fur, yellow eyes, masterpiece, digital painting, standing, forest, <lora:style:0.8>".into(),negative:"blur, low quality".into() };
+        let edit=r#"{"reply":"Меняю позу и фон.","replacements":[{"find":"standing","replace":"sitting on a chair by the window"},{"find":"forest","replace":"interior, room"}],"append":""}"#;
+        let result=apply_scene_edits(&base,edit).unwrap();
+        assert_eq!(result.prompt,base.prompt.replace("standing","sitting on a chair by the window").replace("forest","interior, room"));
+        assert_eq!(result.negative,base.negative);
+        for (find,replace) in [("yupa","another artist"),("digital painting","photorealistic"),("male cat","a woman"),("standing","sitting, anime style")] {
+            assert!(apply_scene_edits(&base,&json!({"reply":"ok","replacements":[{"find":find,"replace":replace}],"append":""}).to_string()).is_err());
+        }
+        assert!(apply_scene_edits(&base,r#"{"reply":"ok","replacements":[],"append":"sitting, style, style, negative prompt: wall"}"#).is_err());
+        assert!(!scene_fragment("standing by another_artist"));
+        assert!(scene_fragment("sitting on a chair"));
+    }
+    #[test]
+    fn imported_source_uses_locked_edits_without_relying_on_scope_keywords_or_action() {
+        let mut base=original_prompt();base.lock_style=true;
+        let request=PromptRequest {request_id:"locked-request".into(),model:"local:small".into(),description:"Сделай как я просил".into(),action:"variants".into(),family:"sdxl".into(),history:Vec::new(),base_prompt:Some(base)};
+        assert!(scene_edit(&request));
+        let body=generation_body(&request);
+        assert!(body["system"].as_str().unwrap().contains("POSE/BACKGROUND EDIT"));
+        assert!(body["format"]["properties"].get("replacements").is_some());
+        assert!(body["format"]["properties"].get("prompt").is_none());
+    }
     #[tokio::test]
     async fn cancellation_can_arrive_before_request_and_does_not_leak_to_next_request() {
         let control=Arc::new(PromptControl::default());
@@ -410,7 +484,7 @@ mod tests {
     }
 
     fn original_prompt() -> PromptBase {
-        PromptBase { prompt:"Alice, blue hair, green eyes, red coat, watercolor, <lora:my_style:0.8>, (detailed fur:1.2), front view, forest, soft light".into(), negative:"blurry, bad anatomy, extra limbs".into() }
+        PromptBase { lock_style:false, prompt:"Alice, blue hair, green eyes, red coat, watercolor, <lora:my_style:0.8>, (detailed fur:1.2), front view, forest, soft light".into(), negative:"blurry, bad anatomy, extra limbs".into() }
     }
     #[test]
     fn camera_edit_keeps_identity_style_lora_weights_and_negative_verbatim() {
@@ -431,10 +505,10 @@ mod tests {
         assert!(apply_edits(&base, &whole.to_string(), false).is_err());
         assert!(apply_edits(&base,r#"{"reply":"ok","replacements":[{"find":"front view","replace":"side view"},{"find":"view","replace":"shot"}],"append":""}"#,false).is_err());
         assert!(apply_edits(&base,r#"{"reply":"ok","replacements":[{"find":"missing text","replace":"side view"}],"append":""}"#,false).is_err());
-        let duplicate = PromptBase { prompt:"front view, watercolor, front view, Alice".into(), negative:String::new() };
+        let duplicate = PromptBase { lock_style:false, prompt:"front view, watercolor, front view, Alice".into(), negative:String::new() };
         assert!(apply_edits(&duplicate,r#"{"reply":"ok","replacements":[{"find":"front view","replace":"side view"}],"append":""}"#,true).is_err());
         assert!(apply_edits(&base,r#"{"reply":"ok","prompt":"entire rewrite","negative":"","variants":[]}"#,true).is_err());
-        let lora = PromptBase { prompt:"Alice, watercolor, <lora:front view:0.8>, forest, soft light".into(), negative:String::new() };
+        let lora = PromptBase { lock_style:false, prompt:"Alice, watercolor, <lora:front view:0.8>, forest, soft light".into(), negative:String::new() };
         assert!(apply_edits(&lora,r#"{"reply":"ok","replacements":[{"find":"front view","replace":"side view"}],"append":""}"#,true).is_err());
     }
     #[test]
