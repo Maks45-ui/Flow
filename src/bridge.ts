@@ -10,6 +10,8 @@ const nativeFlowApi: FlowAPI = {
   installOllama: (directory) => invoke<void>("install_ollama", { directory }),
   getOllamaInstallStatus: () => invoke<import("./types").OllamaInstallStatus>("get_ollama_install_status"),
   cancelOllamaInstall: () => invoke<void>("cancel_ollama_install"),
+  browseReferencePng: async () => { const path = await open({ multiple: false, directory: false, filters: [{ name: "PNG", extensions: ["png"] }] }); return typeof path === "string" ? path : null; },
+  checkGenerationReference: (path, generatedPath) => invoke<import("./types").ReferenceReport>("check_generation_reference", { path, generatedPath: generatedPath ?? null }),
   listPromptModels: () => invoke<string[]>("list_prompt_models"),
   assistPrompt: (request) => invoke<import("./types").PromptAssistantResult>("assist_prompt", { request }),
   copyPromptText: (text) => invoke<void>("copy_prompt_text", { text }),

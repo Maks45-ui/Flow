@@ -167,7 +167,7 @@ fn parse_parameters(raw: Option<String>) -> GalleryImageDetails {
     details
 }
 
-fn png_parameters(file: &Path) -> Result<Option<String>, String> {
+pub(crate) fn png_parameters(file: &Path) -> Result<Option<String>, String> {
     if !file.extension().and_then(|value| value.to_str()).is_some_and(|value| value.eq_ignore_ascii_case("png")) {
         return Ok(None);
     }
