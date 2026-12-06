@@ -180,6 +180,8 @@ export interface FlowAPI {
   installOllama(directory: string): Promise<void>;
   getOllamaInstallStatus(): Promise<OllamaInstallStatus>;
   cancelOllamaInstall(): Promise<void>;
+  browseReferencePng(): Promise<string | null>;
+  checkGenerationReference(path: string, generatedPath?: string): Promise<ReferenceReport>;
   listPromptModels(): Promise<string[]>;
   assistPrompt(request: PromptAssistantRequest): Promise<PromptAssistantResult>;
   copyPromptText(text: string): Promise<void>;
@@ -272,3 +274,6 @@ export interface PromptAssistantRequest { basePrompt?: PromptBase; history?: Pro
 export interface PromptAssistantResult { reply?: string; prompt: string; negative: string; variants: string[]; }
 
 export interface OllamaInstallStatus { running: boolean; stage: string; completed: number; total: number; directory: string; error: string | null; }
+
+export interface ReferenceRow { label: string; expected: string; current: string; status: "match" | "different" | "missing" | "unknown"; note: string; }
+export interface ReferenceReport { source: string; comparison: string; rows: ReferenceRow[]; notices: string[]; }

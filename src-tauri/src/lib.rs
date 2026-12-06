@@ -11,6 +11,7 @@ mod managed_tools;
 mod model_manager;
 mod workspace;
 mod prompt_assistant;
+mod reference_check;
 mod ollama;
 
 use serde::{Deserialize, Serialize};
@@ -618,6 +619,7 @@ pub fn run() {
             ollama::install_ollama,
             ollama::get_ollama_install_status,
             ollama::cancel_ollama_install,
+            reference_check::check_generation_reference,
             prompt_assistant::list_prompt_models,
             prompt_assistant::assist_prompt,
             prompt_assistant::copy_prompt_text,

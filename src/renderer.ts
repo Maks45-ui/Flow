@@ -1,3 +1,4 @@
+import { initializeReferenceCheck } from "./reference-check";
 import { initializePromptAssistant } from "./prompt-assistant";
 import { initializeModelFolders } from "./model-library";
 import { flowApi } from "./bridge";
@@ -1722,3 +1723,5 @@ initializeModelFolders(flowApi, async () => { await modelManager.refresh(); awai
 
 const promptAssistant = initializePromptAssistant(flowApi);
 document.querySelectorAll<HTMLButtonElement>("[data-open-prompt-assistant]").forEach(button => button.addEventListener("click", () => showPage("prompt-assistant")));
+
+initializeReferenceCheck(flowApi);

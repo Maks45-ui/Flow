@@ -1,0 +1,13 @@
+.reference-check-dialog { width: min(1100px, calc(100vw - 40px)); max-height: 90dvh; padding: 24px; border: 1px solid var(--border-subtle); border-radius: 20px; background: var(--panel); color: var(--text); }
+.reference-check-dialog::backdrop { background: #0008; backdrop-filter: blur(5px); }
+.reference-check-dialog header { display: flex; justify-content: space-between; gap: 16px; }
+.reference-check-dialog h2 { font-size: 18px; margin: 0 0 8px; }
+.reference-check-dialog p { font-size: 12px; line-height: 1.6; color: var(--muted); overflow-wrap: anywhere; }
+.reference-check-tools { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0; }
+.reference-check-scroll { overflow: auto; max-height: 50dvh; }
+.reference-check-dialog table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.reference-check-dialog th, .reference-check-dialog td { text-align: left; padding: 12px; border-bottom: 1px solid var(--border-subtle); overflow-wrap: anywhere; min-width: 100px; max-width: 280px; vertical-align: top; }
+.reference-check-dialog th { position: sticky; top: 0; background: var(--panel); font-weight: 600; }
+.reference-check-dialog td small { display: block; margin-top: 6px; color: var(--muted); line-height: 1.5; }
+.reference-check-dialog [data-status="different"] td:first-child, .reference-check-dialog [data-status="missing"] td:first-child { border-left: 3px solid var(--accent); font-weight: 600; }
+.reference-check-dialog [data-status="unknown"] td:last-child { color: var(--muted); }
