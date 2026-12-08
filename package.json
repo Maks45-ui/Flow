@@ -1,6 +1,6 @@
 {
   "name": "flow-ai-manager",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@11.25.0",
@@ -9,6 +9,7 @@
     "check": "tsc --noEmit",
     "test:diagnostics": "node --test tests/diagnostics.test.mjs tests/error-help-ui.test.mjs",
     "test:i18n": "node --test tests/i18n.test.mjs tests/onboarding.test.mjs tests/model-library.test.mjs tests/snow.test.mjs tests/prompt-assistant.test.mjs tests/reference-check.test.mjs",
+    "test:updater": "node --test tests/flow-updater.test.mjs",
     "test:comfy": "node --test tests/home-workspace.test.mjs",
     "build": "pnpm run check && vite build",
     "tauri": "tauri",

@@ -179,6 +179,10 @@ export class DownloadManager {
     this.list.replaceChildren(node("div", "downloads-empty", "Выбранные модели и ход загрузки появятся здесь."));
   }
 
+  hasActiveTasks(): boolean {
+    return [...this.items.values()].some(item => ["queued", "downloading", "verifying", "pausing", "cancelling"].includes(item.status));
+  }
+
   private updateCount(): void {
     const active = [...this.items.values()].filter((item) => ["queued", "downloading", "verifying", "pausing", "cancelling"].includes(item.status)).length;
     this.counter.textContent = active > 0 ? `${active} в работе · ${this.items.size} всего` : `${this.items.size} файлов`;

@@ -5,7 +5,8 @@ import { flowApi } from "./bridge";
 import { initializeSnow } from "./snow";
 import { initializeLanguage, translate, getLocale } from "./i18n";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { check, type Update } from "@tauri-apps/plugin-updater";
+import { check } from "@tauri-apps/plugin-updater";
+import { initializeFlowUpdater } from "./flow-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { DownloadManager } from "./download-manager";
 import { ModelManager } from "./model-manager";
@@ -1603,48 +1604,17 @@ element<HTMLButtonElement>("browse-install-dialog").addEventListener("click", ()
 element<HTMLButtonElement>("browse-models-library").addEventListener("click", () => void browseModelsLibrary());
 element<HTMLButtonElement>("close-health").addEventListener("click", () => element<HTMLDialogElement>("health-dialog").close());
 element<HTMLButtonElement>("health-close").addEventListener("click", () => element<HTMLDialogElement>("health-dialog").close());
-let pendingFlowUpdate: Update | null = null;
-const installFlowUpdateButton = element<HTMLButtonElement>("install-flow-update");
-const flowUpdateStatus = element<HTMLElement>("flow-update-status");
-element<HTMLButtonElement>("check-flow-update").addEventListener("click", async () => {
-  flowUpdateStatus.textContent = "Проверяю подписанные обновления…";
-  installFlowUpdateButton.hidden = true;
-  pendingFlowUpdate = null;
-  try {
-    const update = await check();
-    pendingFlowUpdate = update;
-    if (update) {
-      flowUpdateStatus.textContent = `Доступна версия ${update.version}. Установка потребует перезапуска Flow.`;
-      installFlowUpdateButton.hidden = false;
-    } else flowUpdateStatus.textContent = "Установлена актуальная версия Flow.";
-  } catch (error) {
-    flowUpdateStatus.textContent = `Проверка недоступна: ${message(error)}`;
+initializeFlowUpdater(document, {
+  check, relaunch,
+  blockReason: async () => {
+    if (installing || webuiRunning) return "Перед обновлением завершите установку и остановите WebUI.";
+    if (downloadManager.hasActiveTasks()) return "Перед обновлением дождитесь завершения загрузок моделей.";
+    if (document.querySelector('#prompt-assistant-workspace[aria-busy="true"]')) return "Перед обновлением дождитесь ответа помощника или остановите его.";
+    if ((await window.flow.getOllamaInstallStatus()).running) return "Перед обновлением дождитесь завершения установки помощника.";
+    return null;
   }
 });
-installFlowUpdateButton.addEventListener("click", async () => {
-  const update = pendingFlowUpdate;
-  if (!update) return;
-  if (installing || webuiRunning) {
-    flowUpdateStatus.textContent = "Перед обновлением завершите установку и остановите WebUI.";
-    return;
-  }
-  installFlowUpdateButton.disabled = true;
-  flowUpdateStatus.textContent = "Скачивание подписанного обновления…";
-  let received = 0;
-  let total = 0;
-  try {
-    await update.downloadAndInstall((event) => {
-      if (event.event === "Started") total = event.data.contentLength ?? 0;
-      if (event.event === "Progress") received += event.data.chunkLength;
-      if (event.event === "Finished") { flowUpdateStatus.textContent = "Обновление проверено и установлено. Перезапускаю Flow…"; return; }
-      if (total > 0) flowUpdateStatus.textContent = `Скачивание обновления: ${Math.min(100, Math.floor(received / total * 100))}%`;
-    });
-    await relaunch();
-  } catch (error) {
-    flowUpdateStatus.textContent = `Обновление не удалось: ${message(error)}`;
-    installFlowUpdateButton.disabled = false;
-  }
-});
+
 element<HTMLButtonElement>("open-flow-releases").addEventListener("click", () => void window.flow.openFlowReleases().catch((error: unknown) => notify(message(error))));
 element<HTMLButtonElement>("open-gallery-home").addEventListener("click", () => showPage("gallery"));
 element<HTMLButtonElement>("home-show-logs").addEventListener("click", openHomeConsole);
