@@ -6,11 +6,12 @@ use std::{fs, io::{BufRead, BufReader, Read, Write}, net::TcpListener, path::{Pa
     process::{Child, Command, Stdio}, sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}}, time::Duration};
 use tauri::{AppHandle, Manager, State};
 
-const MODEL: &str = "huihui_ai/qwen3-abliterated:1.7b";
+const MODEL: &str = "huihui_ai/qwen3-abliterated:8b";
+const LEGACY_MODEL: &str = "huihui_ai/qwen3-abliterated:1.7b";
 #[derive(Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct InstallStatus {
-    running: bool, stage: String, completed: u64, total: u64, directory: String, error: Option<String>,
+    running: bool, stage: String, completed: u64, total: u64, directory: String, error: Option<String>, warning: Option<String>,
 }
 #[derive(Default)]
 pub(crate) struct OllamaControl {
@@ -169,6 +170,35 @@ fn pull_model(url: &str, control: &OllamaControl) -> Result<(), String> {
         progress(control, "Скачивание модели для чата", completed, total);
     }
 }
+// Only called for Flow's private server after the download has completed.
+// Ollama handles shared blobs; never delete files from its model store directly.
+fn finish_upgrade(url: &str, control: &OllamaControl) -> Result<(), String> {
+    check_cancel(control)?;
+    progress(control, "Проверка Qwen3 Abliterated 8B", 0, 0);
+    let http = local_client(30)?;
+    let tags: Value = http.get(format!("{url}/api/tags")).send().map_err(err)?
+        .error_for_status().map_err(err)?.json().map_err(err)?;
+    let models = tags["models"].as_array().ok_or("Ollama не вернула список моделей.")?;
+    let installed = models.iter().any(|model| model["name"] == MODEL
+        && model["size"].as_u64().unwrap_or(0) > 0 && model["details"]["format"] == "gguf");
+    if !installed { return Err("Модель 8B не обнаружена после скачивания. Старая модель сохранена.".into()); }
+    check_cancel(control)?;
+    if models.iter().any(|model| model["name"] == LEGACY_MODEL) {
+        progress(control, "Удаление старой модели 1.7B", 0, 0);
+        let result = http.delete(format!("{url}/api/delete")).json(&json!({"model":LEGACY_MODEL}))
+            .send().map_err(err).and_then(|response| {
+                if response.status() == reqwest::StatusCode::NOT_FOUND { Ok(()) }
+                else { response.error_for_status().map(|_| ()).map_err(err) }
+            });
+        // Cleanup failure must not discard a successfully installed 8B.
+        if result.is_err() {
+            if let Ok(mut status) = control.status.lock() {
+                status.warning = Some("8B установлена, но старую модель 1.7B удалить не удалось. Повторите установку в ту же папку.".into());
+            }
+        }
+    }
+    Ok(())
+}
 fn install(app: &AppHandle, parent: &str, control: &OllamaControl) -> Result<(), String> {
     if !cfg!(all(windows, target_arch = "x86_64")) { return Err("Автоматическая установка пока поддерживает Windows x64.".into()); }
     let parent = crate::paths::subprocess_path(Path::new(parent));
@@ -188,7 +218,9 @@ fn install(app: &AppHandle, parent: &str, control: &OllamaControl) -> Result<(),
     fs::write(&temp, serde_json::to_vec(&Config { directory: root }).map_err(err)?).map_err(err)?;
     fs::rename(temp, path).map_err(err)?;
     progress(control, "Запуск Ollama", 0, 0);
-    pull_model(&endpoint(app)?, control)?; progress(control, "Готово", 1, 1); Ok(())
+    let url = endpoint(app)?;
+    pull_model(&url, control)?; finish_upgrade(&url, control)?;
+    progress(control, "Готово", 1, 1); Ok(())
 }
 #[tauri::command]
 pub(crate) async fn install_ollama(app: AppHandle, directory: String, control: State<'_, Arc<OllamaControl>>) -> Result<(), String> {
@@ -206,8 +238,12 @@ pub(crate) async fn install_ollama(app: AppHandle, directory: String, control: S
     }).await.map_err(err)?
 }
 #[tauri::command]
-pub(crate) fn get_ollama_install_status(control: State<'_, Arc<OllamaControl>>) -> Result<InstallStatus, String> {
-    control.status.lock().map(|v| v.clone()).map_err(err)
+pub(crate) fn get_ollama_install_status(app: AppHandle, control: State<'_, Arc<OllamaControl>>) -> Result<InstallStatus, String> {
+    let mut status = control.status.lock().map_err(err)?.clone();
+    if status.directory.is_empty() {
+        if let Some(config) = read_config(&app)? { status.directory = config.directory.to_string_lossy().into(); }
+    }
+    Ok(status)
 }
 #[tauri::command]
 pub(crate) async fn cancel_ollama_install(control: State<'_, Arc<OllamaControl>>) -> Result<(), String> {
@@ -225,6 +261,87 @@ pub(crate) fn shutdown(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn fake_ollama(responses: Vec<(u16, String)>) -> (String, std::thread::JoinHandle<Vec<(String, Value)>>) {
+        use std::io::BufRead;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let thread = std::thread::spawn(move || {
+            let mut requests = Vec::new();
+            for (status, body) in responses {
+                let deadline = std::time::Instant::now() + Duration::from_secs(5);
+                let mut stream = loop {
+                    match listener.accept() {
+                        Ok((stream, _)) => break stream,
+                        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                            assert!(std::time::Instant::now() < deadline, "missing API request");
+                            std::thread::sleep(Duration::from_millis(10));
+                        },
+                        Err(error) => panic!("{error}"),
+                    }
+                };
+                stream.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+                let mut reader = BufReader::new(&mut stream);
+                let mut first = String::new(); reader.read_line(&mut first).unwrap();
+                let mut length = 0;
+                loop {
+                    let mut header = String::new(); reader.read_line(&mut header).unwrap();
+                    if header == "\r\n" || header.is_empty() { break; }
+                    if let Some((key,value)) = header.split_once(':') {
+                        if key.eq_ignore_ascii_case("content-length") { length = value.trim().parse::<usize>().unwrap(); }
+                    }
+                }
+                let mut data = vec![0; length]; reader.read_exact(&mut data).unwrap(); drop(reader);
+                requests.push((first, if data.is_empty() { Value::Null } else { serde_json::from_slice(&data).unwrap() }));
+                write!(stream, "HTTP/1.1 {status} OK\r\nContent-Length: {}\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+            }
+            requests
+        });
+        (url, thread)
+    }
+    fn model_tags(new_model: bool) -> String {
+        let mut models = vec![json!({"name":LEGACY_MODEL,"size":100,"details":{"format":"gguf"}})];
+        if new_model { models.push(json!({"name":MODEL,"size":5000,"details":{"format":"gguf"}})); }
+        json!({"models":models}).to_string()
+    }
+    #[test]
+    fn upgrade_pulls_8b_then_verifies_it_before_deleting_only_legacy() {
+        let (url, server) = fake_ollama(vec![(200, "{\"status\":\"success\"}\n".into()), (200, model_tags(true)), (200, "{}".into())]);
+        let control = OllamaControl::default();
+        pull_model(&url, &control).unwrap(); finish_upgrade(&url, &control).unwrap();
+        let requests = server.join().unwrap();
+        assert!(requests[0].0.starts_with("POST /api/pull ")); assert_eq!(requests[0].1["model"], MODEL);
+        assert!(requests[1].0.starts_with("GET /api/tags "));
+        assert!(requests[2].0.starts_with("DELETE /api/delete ")); assert_eq!(requests[2].1["model"], LEGACY_MODEL);
+        assert!(control.status.lock().unwrap().warning.is_none());
+    }
+    #[test]
+    fn failed_download_or_missing_8b_never_deletes_legacy() {
+        let control = OllamaControl::default();
+        let (url, server) = fake_ollama(vec![(200, "{\"error\":\"disk full\"}\n".into())]);
+        let result = pull_model(&url, &control).and_then(|_| finish_upgrade(&url, &control));
+        assert!(result.unwrap_err().contains("disk full"));
+        assert_eq!(server.join().unwrap().len(), 1);
+        let (url, server) = fake_ollama(vec![(200, model_tags(false))]);
+        assert!(finish_upgrade(&url, &control).unwrap_err().contains("Старая модель сохранена"));
+        assert_eq!(server.join().unwrap().len(), 1);
+        control.cancel.store(true, Ordering::SeqCst);
+        assert!(finish_upgrade("http://127.0.0.1:1", &control).is_err());
+    }
+    #[test]
+    fn cleanup_failure_is_a_warning_and_missing_legacy_is_not_an_error() {
+        for code in [404, 500] {
+            let control = OllamaControl::default();
+            let (url, server) = fake_ollama(vec![(200, model_tags(true)), (code, "{}".into())]);
+            finish_upgrade(&url, &control).unwrap();
+            assert_eq!(control.status.lock().unwrap().warning.is_some(), code == 500);
+            assert_eq!(server.join().unwrap().len(), 2);
+        }
+        let control = OllamaControl::default();
+        let (url, server) = fake_ollama(vec![(200, json!({"models":[{"name":MODEL,"size":1,"details":{"format":"gguf"}}]}).to_string())]);
+        finish_upgrade(&url, &control).unwrap();
+        assert_eq!(server.join().unwrap().len(), 1);
+    }
     #[test]
     fn archives_cannot_escape_install_root() {
         assert!(safe_entry(Path::new("lib/ollama/backend.dll")));

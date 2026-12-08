@@ -16,10 +16,10 @@ export function initializeOllamaSetup(root: HTMLElement, api: FlowAPI, onBusy: (
   control<HTMLElement>(root, ".assistant-header").append(trigger);
   const dialog = document.createElement("dialog"); dialog.className = "assistant-install-dialog";
   dialog.setAttribute("aria-labelledby", "ollama-install-title");
-  dialog.innerHTML = `<form method="dialog" class="assistant-install-heading"><h2 id="ollama-install-title">Установить Ollama</h2><button class="assistant-tool" aria-label="Закрыть" type="submit">×</button></form>
-    <p>Выберите папку. Flow скачает Ollama и модель для чата, затем запустит помощника автоматически.</p>
+  dialog.innerHTML = `<form method="dialog" class="assistant-install-heading"><h2 id="ollama-install-title">Установить Qwen3 8B</h2><button class="assistant-tool" aria-label="Закрыть" type="submit">×</button></form>
+    <p>Flow установит Qwen3 Abliterated 8B (около 5 ГБ). Если Ollama уже установлена в этой папке, повторно скачивать её не нужно.</p>
     <label for="ollama-directory">Папка установки</label><div class="assistant-directory-row"><input id="ollama-directory" readonly placeholder="Выберите папку…" /><button class="secondary-button" id="ollama-browse" type="button">Обзор…</button></div>
-    <p class="assistant-install-location" translate="no"></p><p>Программа и модели будут храниться в подпапке Flow-Ollama на выбранном диске. Требуется интернет и несколько ГБ свободного места.</p>
+    <p class="assistant-install-location" translate="no"></p><p>Программа и модели хранятся в подпапке Flow-Ollama на выбранном диске. Рекомендуется не менее 12 ГБ свободного места. Старая модель 1.7B удалится только после проверки 8B.</p>
     <div class="assistant-install-progress" hidden><progress aria-label="Прогресс установки Ollama"></progress><p role="status" id="ollama-install-status"></p></div>
     <div class="assistant-install-actions"><button class="secondary-button" id="ollama-cancel" type="button" hidden>Отменить установку</button><button class="primary-button" id="ollama-start" type="button" disabled>Установить</button></div>`;
   document.body.append(dialog);
@@ -38,9 +38,16 @@ export function initializeOllamaSetup(root: HTMLElement, api: FlowAPI, onBusy: (
   const update = (): void => {
     start.disabled = busy || choosing || !path.value; browse.disabled = busy || choosing;
     cancel.hidden = !busy;
-    trigger.textContent = translate(busy ? "Установка Ollama…" : "Установить Ollama");
+    trigger.textContent = translate(busy ? "Установка Qwen3 8B…" : "Установить Qwen3 8B");
     location.textContent = path.value ? path.value.replace(/[\\/]$/, "") + "/Flow-Ollama" : "";
   };
+  // Use the backend path when localStorage was cleared or the app was reinstalled.
+  void api.getOllamaInstallStatus().then(info => {
+    if (!path.value && !choosing && !busy && info.directory) {
+      path.value = info.directory.replace(/[\\/]Flow-Ollama[\\/]?$/i, "");
+      update();
+    }
+  }).catch(() => { /* Folder selection remains available. */ });
   const showError = (error: unknown): void => { panel.hidden = false; status.textContent = errorText(error); };
   trigger.addEventListener("click", () => { if (!dialog.open) dialog.showModal(); });
   control<HTMLButtonElement>(root, "[data-assistant-setup]").addEventListener("click", () => trigger.click());
@@ -70,8 +77,10 @@ export function initializeOllamaSetup(root: HTMLElement, api: FlowAPI, onBusy: (
     try { localStorage.setItem("flow.ollama.directory", path.value); } catch { /* Session only. */ }
     const timer = window.setInterval(() => void poll(current), 700);
     void api.installOllama(path.value).then(async () => {
+      let warning: string | null = null;
+      try { warning = (await api.getOllamaInstallStatus()).warning ?? null; } catch { /* The install result is already confirmed. */ }
       busy = false; onBusy(false); dialog.close();
-      await onReady(); chatStatus.textContent = translate("Ollama установлена. Можно начинать общение.");
+      await onReady(); chatStatus.textContent = translate(warning ?? "Qwen3 Abliterated 8B установлена. Можно начинать общение.");
     }).catch(error => { showError(error); chatStatus.textContent = errorText(error); })
       .finally(() => { window.clearInterval(timer); busy = false; onBusy(false); update(); });
   });
