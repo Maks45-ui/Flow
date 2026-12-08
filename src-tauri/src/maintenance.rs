@@ -308,15 +308,15 @@ pub(crate) struct FlowUpdate { current_version: String, latest_version: Option<S
 pub(crate) async fn check_flow_update() -> Result<FlowUpdate, String> {
     tauri::async_runtime::spawn_blocking(|| {
         let current = env!("CARGO_PKG_VERSION").to_owned();
-        let url = "https://github.com/Maks45-ui/my-stability-diffusion/releases".to_owned();
+        let url = "https://github.com/Maks45-ui/Flow/releases".to_owned();
         let client = reqwest::blocking::Client::builder().timeout(std::time::Duration::from_secs(8)).build().map_err(|error| error.to_string())?;
-        let response = client.get("https://api.github.com/repos/Maks45-ui/my-stability-diffusion/releases/latest")
+        let response = client.get("https://api.github.com/repos/Maks45-ui/Flow/releases/latest")
             .header("User-Agent", "Flow-Updater").send().map_err(|error| error.to_string())?;
         if response.status() == reqwest::StatusCode::NOT_FOUND { return Ok(FlowUpdate { current_version: current, latest_version: None, available: false, url }); }
         let release: Value = response.error_for_status().map_err(|error| error.to_string())?.json().map_err(|error| error.to_string())?;
         let latest = release["tag_name"].as_str().unwrap_or("").trim_start_matches('v');
         let version = |text: &str| -> Vec<u64> { text.split('.').map(|part| part.parse().unwrap_or(0)).collect() };
-        let release_url = release["html_url"].as_str().filter(|value| value.starts_with("https://github.com/Maks45-ui/my-stability-diffusion/releases/tag/"))
+        let release_url = release["html_url"].as_str().filter(|value| value.starts_with("https://github.com/Maks45-ui/Flow/releases/tag/"))
             .unwrap_or(&url).to_owned();
         Ok(FlowUpdate { current_version: current.clone(), latest_version: if latest.is_empty() { None } else { Some(latest.to_owned()) }, available: !latest.is_empty() && version(latest) > version(&current), url: release_url })
     }).await.map_err(|error| error.to_string())?
@@ -324,7 +324,7 @@ pub(crate) async fn check_flow_update() -> Result<FlowUpdate, String> {
 
 #[tauri::command]
 pub(crate) fn open_flow_releases(app: AppHandle) -> Result<(), String> {
-    app.opener().open_url("https://github.com/Maks45-ui/my-stability-diffusion/releases", None::<&str>).map_err(|error| error.to_string())
+    app.opener().open_url("https://github.com/Maks45-ui/Flow/releases", None::<&str>).map_err(|error| error.to_string())
 }
 
 #[tauri::command]

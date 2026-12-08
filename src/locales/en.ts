@@ -769,4 +769,14 @@ export const english: Readonly<Record<string, string>> = {
 "Удаление старой модели 1.7B": "Removing the old 1.7B model",
 "Qwen3 Abliterated 8B установлена. Можно начинать общение.": "Qwen3 Abliterated 8B is installed. You can start chatting.",
 "8B установлена, но старую модель 1.7B удалить не удалось. Повторите установку в ту же папку.": "8B is installed, but the old 1.7B model could not be removed. Retry installation in the same folder.",
+
+"Обновить Flow": "Update Flow",
+"Перезапустить Flow": "Restart Flow",
+"Одна кнопка проверит версию, скачает и установит обновление. Flow будет перезапущен.": "One click checks, downloads and installs an update. Flow will restart.",
+"Обновление скачано. Подготовка установки…": "Update downloaded. Preparing installation…",
+"Установка обновления. Flow будет перезапущен…": "Installing update. Flow will restart…",
+"Обновление установлено. Не удалось перезапустить Flow: ": "Update installed. Could not restart Flow: ",
+"Перед обновлением дождитесь ответа помощника или остановите его.": "Wait for the assistant to finish or stop its response before updating.",
+"Перед обновлением дождитесь завершения установки помощника.": "Wait for the assistant installation to finish before updating.",
+"Перед обновлением дождитесь завершения загрузок моделей.": "Wait for model downloads to finish before updating.",
 };
