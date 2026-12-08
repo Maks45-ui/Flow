@@ -759,4 +759,14 @@ export const english: Readonly<Record<string, string>> = {
 "Исходник сохранён без изменений. Теперь опишите только правку позы или фона.": "Original saved unchanged. Now describe only the pose or background change.",
 "Модель не вернула точечную правку. Исходник сохранён.": "The model did not return a precise edit. Your original is unchanged.",
 "Правка затронула защищённые теги. Исходник сохранён: разрешено менять только фрагменты позы и фона.": "The edit touched protected tags. Your original is unchanged: only pose and background fragments may change.",
+
+"Установить Qwen3 8B": "Install Qwen3 8B",
+"Установка Qwen3 8B…": "Installing Qwen3 8B…",
+"Flow установит Qwen3 Abliterated 8B (около 5 ГБ). Если Ollama уже установлена в этой папке, повторно скачивать её не нужно.": "Flow will install Qwen3 Abliterated 8B (about 5 GB). Ollama will be reused if already installed in this folder.",
+"Программа и модели хранятся в подпапке Flow-Ollama на выбранном диске. Рекомендуется не менее 12 ГБ свободного места. Старая модель 1.7B удалится только после проверки 8B.": "The runtime and models are stored in a Flow-Ollama subfolder on the selected drive. At least 12 GB of free space is recommended. The old 1.7B model is removed only after 8B is verified.",
+"Нажмите «Установить Qwen3 8B»: Flow скачает помощника в выбранную папку и заменит старую модель 1.7B после проверки. Ручная настройка не нужна.": "Click Install Qwen3 8B: Flow will download the assistant to your selected folder and replace the old 1.7B model after verification. No manual setup needed.",
+"Проверка Qwen3 Abliterated 8B": "Verifying Qwen3 Abliterated 8B",
+"Удаление старой модели 1.7B": "Removing the old 1.7B model",
+"Qwen3 Abliterated 8B установлена. Можно начинать общение.": "Qwen3 Abliterated 8B is installed. You can start chatting.",
+"8B установлена, но старую модель 1.7B удалить не удалось. Повторите установку в ту же папку.": "8B is installed, but the old 1.7B model could not be removed. Retry installation in the same folder.",
 };

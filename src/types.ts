@@ -274,7 +274,7 @@ export interface PromptBase { prompt: string; negative: string; lockStyle?: bool
 export interface PromptAssistantRequest { requestId: string; basePrompt?: PromptBase; history?: PromptChatTurn[]; model: string; description: string; action: "chat" | "improve" | "translate" | "variants"; family: "sd15" | "sdxl" | "illustrious"; }
 export interface PromptAssistantResult { reply?: string; prompt: string; negative: string; variants: string[]; }
 
-export interface OllamaInstallStatus { running: boolean; stage: string; completed: number; total: number; directory: string; error: string | null; }
+export interface OllamaInstallStatus { running: boolean; stage: string; completed: number; total: number; directory: string; error: string | null; warning?: string | null; }
 
 export interface ReferenceRow { label: string; expected: string; current: string; status: "match" | "different" | "missing" | "unknown"; note: string; }
 export interface ReferenceReport { source: string; comparison: string; rows: ReferenceRow[]; notices: string[]; }

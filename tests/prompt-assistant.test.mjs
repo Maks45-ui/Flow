@@ -13,6 +13,7 @@ async function setup(overrides = {}) {
   const copied = [], requests = [];
   const api = {
     listPromptModels: async () => ['local:small'],
+    getOllamaInstallStatus:async()=>({running:false,stage:"",completed:0,total:0,directory:"",error:null}),
     assistPrompt: async request => { requests.push(request); return {reply:'Готово',prompt:'<b>forest</b>',negative:'blur',variants:['forest in sunlight','forest at night','foggy forest']}; },
     copyPromptText: async text => copied.push(text), openPromptSetup: async () => {}, ...overrides
   };
@@ -168,7 +169,7 @@ test('Ollama installs to the selected drive, prevents duplicate starts and refre
   root.querySelector('#assistant-install').click();
   const modal=document.querySelector('.assistant-install-dialog');
   assert.equal(modal.open,true);
-  assert.equal(modal.querySelector('#ollama-start').disabled,true);
+  assert.equal(modal.querySelector('#ollama-start').disabled,false);
   modal.querySelector('#ollama-browse').click(); await flush();
   assert.match(modal.querySelector('.assistant-install-location').textContent,/D:.*AI tools.*Flow-Ollama/);
   modal.querySelector('#ollama-start').click();
@@ -325,5 +326,41 @@ test('pose/background requests keep the source even when another action is selec
   await submit('Поменяй только позу и фон');
   assert.equal(requests[0].basePrompt.prompt,'by dagasi, kiyosan, watercolor, standing, forest');
   assert.equal(requests[0].action,'variants');
+  await window.happyDOM.close();
+});
+
+test('8B upgrade reuses the configured directory and selects 8B over a saved 1.7B choice',async()=>{
+  const old='huihui_ai/qwen3-abliterated:1.7b', current='huihui_ai/qwen3-abliterated:8b';
+  let installed=false, calls=[];
+  const {window,root}=await setup({
+    listPromptModels:async()=>installed?[old,current]:[old],
+    getOllamaInstallStatus:async()=>({running:false,stage:'Готово',completed:1,total:1,directory:'D:/AI/Flow-Ollama',error:null}),
+    installOllama:async path=>{calls.push(path);installed=true;}
+  });
+  assert.equal(root.querySelector('#assistant-model').value,old);
+  root.querySelector('#assistant-install').click();
+  const modal=document.querySelector('.assistant-install-dialog');
+  assert.equal(modal.querySelector('#ollama-directory').value,'D:/AI');
+  assert.match(modal.textContent,/около 5 ГБ/);
+  modal.querySelector('#ollama-start').click();await flush();
+  assert.deepEqual(calls,['D:/AI']);
+  assert.equal(root.querySelector('#assistant-model').value,current);
+  assert.equal(localStorage.getItem('flow.promptAssistant.model'),current);
+  assert.match(root.querySelector('#assistant-status').textContent,/8B установлена/);
+  assert.equal(modal.open,false);
+  await window.happyDOM.close();
+});
+
+test('a cleanup warning remains visible after a successful 8B installation',async()=>{
+  const warning='8B установлена, но старую модель 1.7B удалить не удалось.';
+  const {window,root}=await setup({
+    listPromptModels:async()=>['huihui_ai/qwen3-abliterated:8b'],
+    getOllamaInstallStatus:async()=>({running:false,stage:'Готово',completed:1,total:1,directory:'E:/AI/Flow-Ollama',error:null,warning}),
+    installOllama:async()=>{}
+  });
+  root.querySelector('#assistant-install').click();
+  document.querySelector('#ollama-start').click();await flush();
+  assert.equal(root.querySelector('#assistant-status').textContent,warning);
+  assert.equal(root.querySelector('#assistant-generate').disabled,true); // Empty composer, not a broken model.
   await window.happyDOM.close();
 });
