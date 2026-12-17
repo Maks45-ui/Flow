@@ -16,10 +16,10 @@ export function initializeOllamaSetup(root: HTMLElement, api: FlowAPI, onBusy: (
   control<HTMLElement>(root, ".assistant-header").append(trigger);
   const dialog = document.createElement("dialog"); dialog.className = "assistant-install-dialog";
   dialog.setAttribute("aria-labelledby", "ollama-install-title");
-  dialog.innerHTML = `<form method="dialog" class="assistant-install-heading"><h2 id="ollama-install-title">Установить Qwen3 8B</h2><button class="assistant-tool" aria-label="Закрыть" type="submit">×</button></form>
-    <p>Flow установит Qwen3 Abliterated 8B (около 5 ГБ). Если Ollama уже установлена в этой папке, повторно скачивать её не нужно.</p>
+  dialog.innerHTML = `<form method="dialog" class="assistant-install-heading"><h2 id="ollama-install-title">Установить Qwen3.5 9B</h2><button class="assistant-tool" aria-label="Закрыть" type="submit">×</button></form>
+    <p>Flow установит Qwen3.5 Abliterated 9B (около 6,6 ГБ). Если Ollama уже установлена в этой папке, повторно скачивать её не нужно.</p>
     <label for="ollama-directory">Папка установки</label><div class="assistant-directory-row"><input id="ollama-directory" readonly placeholder="Выберите папку…" /><button class="secondary-button" id="ollama-browse" type="button">Обзор…</button></div>
-    <p class="assistant-install-location" translate="no"></p><p>Программа и модели хранятся в подпапке Flow-Ollama на выбранном диске. Рекомендуется не менее 12 ГБ свободного места. Старая модель 1.7B удалится только после проверки 8B.</p>
+    <p class="assistant-install-location" translate="no"></p><p>Программа и модели хранятся в подпапке Flow-Ollama на выбранном диске. Рекомендуется не менее 16 ГБ свободного места. Старые модели Qwen3 8B и 1.7B удалятся только после проверки 9B.</p>
     <div class="assistant-install-progress" hidden><progress aria-label="Прогресс установки Ollama"></progress><p role="status" id="ollama-install-status"></p></div>
     <div class="assistant-install-actions"><button class="secondary-button" id="ollama-cancel" type="button" hidden>Отменить установку</button><button class="primary-button" id="ollama-start" type="button" disabled>Установить</button></div>`;
   document.body.append(dialog);
@@ -38,7 +38,7 @@ export function initializeOllamaSetup(root: HTMLElement, api: FlowAPI, onBusy: (
   const update = (): void => {
     start.disabled = busy || choosing || !path.value; browse.disabled = busy || choosing;
     cancel.hidden = !busy;
-    trigger.textContent = translate(busy ? "Установка Qwen3 8B…" : "Установить Qwen3 8B");
+    trigger.textContent = translate(busy ? "Установка Qwen3.5 9B…" : "Установить Qwen3.5 9B");
     location.textContent = path.value ? path.value.replace(/[\\/]$/, "") + "/Flow-Ollama" : "";
   };
   // Use the backend path when localStorage was cleared or the app was reinstalled.
@@ -80,7 +80,7 @@ export function initializeOllamaSetup(root: HTMLElement, api: FlowAPI, onBusy: (
       let warning: string | null = null;
       try { warning = (await api.getOllamaInstallStatus()).warning ?? null; } catch { /* The install result is already confirmed. */ }
       busy = false; onBusy(false); dialog.close();
-      await onReady(); chatStatus.textContent = translate(warning ?? "Qwen3 Abliterated 8B установлена. Можно начинать общение.");
+      await onReady(); chatStatus.textContent = translate(warning ?? "Qwen3.5 Abliterated 9B установлена. Можно начинать общение.");
     }).catch(error => { showError(error); chatStatus.textContent = errorText(error); })
       .finally(() => { window.clearInterval(timer); busy = false; onBusy(false); update(); });
   });

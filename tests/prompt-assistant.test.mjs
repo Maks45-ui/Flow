@@ -329,8 +329,8 @@ test('pose/background requests keep the source even when another action is selec
   await window.happyDOM.close();
 });
 
-test('8B upgrade reuses the configured directory and selects 8B over a saved 1.7B choice',async()=>{
-  const old='huihui_ai/qwen3-abliterated:1.7b', current='huihui_ai/qwen3-abliterated:8b';
+test('9B upgrade reuses the configured directory and selects 9B over a saved 8B choice',async()=>{
+  const old='huihui_ai/qwen3-abliterated:8b', current='huihui_ai/qwen3.5-abliterated:9b';
   let installed=false, calls=[];
   const {window,root}=await setup({
     listPromptModels:async()=>installed?[old,current]:[old],
@@ -341,20 +341,20 @@ test('8B upgrade reuses the configured directory and selects 8B over a saved 1.7
   root.querySelector('#assistant-install').click();
   const modal=document.querySelector('.assistant-install-dialog');
   assert.equal(modal.querySelector('#ollama-directory').value,'D:/AI');
-  assert.match(modal.textContent,/около 5 ГБ/);
+  assert.match(modal.textContent,/около 6,6 ГБ/);
   modal.querySelector('#ollama-start').click();await flush();
   assert.deepEqual(calls,['D:/AI']);
   assert.equal(root.querySelector('#assistant-model').value,current);
   assert.equal(localStorage.getItem('flow.promptAssistant.model'),current);
-  assert.match(root.querySelector('#assistant-status').textContent,/8B установлена/);
+  assert.match(root.querySelector('#assistant-status').textContent,/9B установлена/);
   assert.equal(modal.open,false);
   await window.happyDOM.close();
 });
 
-test('a cleanup warning remains visible after a successful 8B installation',async()=>{
-  const warning='8B установлена, но старую модель 1.7B удалить не удалось.';
+test('a cleanup warning remains visible after a successful 9B installation',async()=>{
+  const warning='9B установлена, но старую модель удалить не удалось.';
   const {window,root}=await setup({
-    listPromptModels:async()=>['huihui_ai/qwen3-abliterated:8b'],
+    listPromptModels:async()=>['huihui_ai/qwen3.5-abliterated:9b'],
     getOllamaInstallStatus:async()=>({running:false,stage:'Готово',completed:1,total:1,directory:'E:/AI/Flow-Ollama',error:null,warning}),
     installOllama:async()=>{}
   });
